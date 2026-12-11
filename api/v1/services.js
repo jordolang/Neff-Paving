@@ -64,7 +64,11 @@ async function audit(req, action, target, targetId, detail = {}) {
 }
 
 // ── Uploads ────────────────────────────────────────────────────────────────
-const UPLOAD_DIR = path.resolve(process.env.UPLOAD_DIR || path.join(__dirname, '..', 'uploads'));
+// On Vercel the deployment filesystem is read-only (only /tmp is writable), and multer's
+// diskStorage mkdirs its destination as soon as it is constructed, so a path under the
+// deployment crashed every request at import time. Default to /tmp there.
+const UPLOAD_DIR = path.resolve(process.env.UPLOAD_DIR
+  || (process.env.VERCEL ? path.join(require('os').tmpdir(), 'uploads') : path.join(__dirname, '..', 'uploads')));
 // Serverless filesystems are read-only; there uploads go to Supabase Storage instead.
 try { fs.mkdirSync(UPLOAD_DIR, { recursive: true }); } catch (e) { if (!process.env.VERCEL) throw e; }
 

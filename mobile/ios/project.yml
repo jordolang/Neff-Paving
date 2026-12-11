@@ -90,7 +90,7 @@ targetTemplates:
         Debug:
           API_BASE_URL: "http://localhost:3000/api/v1"
         Release:
-          API_BASE_URL: "https://api.neffpaving.com/api/v1"
+          API_BASE_URL: "https://neff-service-api.vercel.app/api/v1"
 
 targets:
   NeffPaving:
