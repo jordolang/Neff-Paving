@@ -101,8 +101,8 @@ targets:
         PRODUCT_MODULE_NAME: NeffPaving
         APP_DISPLAY_NAME: Neff Paving
         COMPANY_KEY: neff
-        GOOGLE_CLIENT_ID: REPLACE_ME_NEFF.apps.googleusercontent.com
-        GOOGLE_REVERSED_CLIENT_ID: com.googleusercontent.apps.REPLACE_ME_NEFF
+        GOOGLE_CLIENT_ID: 422665460924-tlicshk29s0sr2fj85rv6i4kqm8mtfup.apps.googleusercontent.com
+        GOOGLE_REVERSED_CLIENT_ID: com.googleusercontent.apps.422665460924-tlicshk29s0sr2fj85rv6i4kqm8mtfup
 
   MuskingumMaterials:
     templates: [BrandApp]
