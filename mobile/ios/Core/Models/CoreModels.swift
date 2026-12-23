@@ -172,4 +172,8 @@ struct MessageThread: Codable, Hashable, Identifiable {
     var lastMessage: Message?
     var unreadCount: Int?
     var updatedAt: Date?
+    /// "website" when the thread came from a neffpaving.com form; "app" otherwise.
+    var source: String?
+
+    var isFromWebsite: Bool { source == "website" }
 }

@@ -331,7 +331,7 @@ r.get('/threads', C.requirePerm('messages.send'), wrap(async (req, res) => {
   list(res, rows.map((t) => {
     const lm = last.find((m) => m.thread_id === t.id);
     return {
-      id: t.id, subject: t.subject, jobId: t.job_id,
+      id: t.id, subject: t.subject, jobId: t.job_id, source: t.source || 'app',
       participants: parts.filter((p) => p.thread_id === t.id).map((p) => ({ id: p.id, name: S.fullName(p.first_name, p.last_name), role: p.role })),
       lastMessage: lm ? S.message(lm) : null, unreadCount: t.unread, updatedAt: S.iso(t.updated_at),
     };
@@ -407,7 +407,33 @@ r.post('/threads/:id/messages', C.requirePerm('messages.send'), wrap(async (req,
   await svc.notify(req.company.id, others, {
     type: 'message', title: S.fullName(req.auth.user.first_name, req.auth.user.last_name), body: String(req.body.body).slice(0, 140), data: { threadId: t.id },
   });
+  if (t.source === 'website' && req.auth.isInternal) await emailWebsiteReply(req, t, String(req.body.body));
   ok(res, S.message({ ...m, sender_name: S.fullName(req.auth.user.first_name, req.auth.user.last_name), sender_role: req.auth.role }), 201);
 }));
+
+/**
+ * A website visitor usually has no app yet, so staff replies on a website thread are also
+ * emailed to every customer on it who has never signed in. Replies to that email go to the
+ * office inbox (FORM_TO_EMAIL), not back into the app.
+ */
+async function emailWebsiteReply(req, t, body) {
+  if (!svc.emailConfigured()) return;
+  const customers = await q(
+    `SELECT u.email FROM app.thread_participants tp JOIN app.users u ON u.id = tp.user_id
+     JOIN app.memberships m ON m.user_id = u.id AND m.company_id = $2
+     WHERE tp.thread_id = $1 AND m.role = 'customer' AND u.last_login_at IS NULL AND u.is_active`,
+    [t.id, req.company.id],
+  );
+  const sender = S.fullName(req.auth.user.first_name, req.auth.user.last_name) || req.company.name;
+  const phone = req.company.phone ? ` or call ${req.company.phone}` : '';
+  for (const c of customers) {
+    await svc.sendEmail({
+      to: c.email,
+      subject: `Re: your message to ${req.company.name}`,
+      replyTo: process.env.FORM_TO_EMAIL || req.company.email || undefined,
+      text: `${sender} at ${req.company.name} replied:\n\n${body}\n\nReply to this email${phone}.`,
+    });
+  }
+}
 
 module.exports = { router: r, SCHED_SELECT, CREW_SELECT, TIMEOFF_SELECT, RAISE_SELECT, crewsWithMembers };

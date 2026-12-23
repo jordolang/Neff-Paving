@@ -364,6 +364,64 @@ test('messaging: customer → office, employee → owners', async () => {
   assert.equal(emp.status, 201);
 });
 
+test('website forms land in Messages; staff replies are emailed to the visitor', async () => {
+  const form = { form: 'contact', name: 'Wendy Web', email: 'Wendy@Example.test', phone: '740-555-0199', message: 'Can you reseal my lot?' };
+  delete process.env.WEBSITE_FORM_SECRET;
+  assert.equal((await neff.post('/inbound/website-form').send(form)).status, 404);
+  process.env.WEBSITE_FORM_SECRET = 'shh';
+  assert.equal((await neff.post('/inbound/website-form').set('X-Inbound-Secret', 'nope').send(form)).status, 401);
+  const r = await neff.post('/inbound/website-form').set('X-Inbound-Secret', 'shh').send(form);
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+
+  const threads = (await neff.get('/threads', S.admin)).body.data;
+  const th = threads.find((x) => x.id === r.body.data.threadId);
+  assert.ok(th, 'admin sees the website thread');
+  assert.equal(th.source, 'website');
+  assert.equal(th.unreadCount, 1);
+  assert.match(th.lastMessage.body, /reseal my lot/);
+  assert.match(th.lastMessage.body, /740-555-0199/);
+
+  // Same email again reuses the customer; an estimate also creates an estimate request.
+  const est = await neff.post('/inbound/website-form').set('X-Inbound-Secret', 'shh').send({
+    form: 'estimate', name: 'Wendy Web', email: 'wendy@example.test', phone: '740-555-0199',
+    project_type: 'Sealcoating', address: '1 Main St, Zanesville, OH', area_sqft: '2400', notes: 'Back lot too',
+  });
+  assert.equal(est.status, 201, JSON.stringify(est.body));
+  assert.equal(est.body.data.customerId, r.body.data.customerId);
+  assert.ok(est.body.data.estimateId);
+  const e = await pool.query('SELECT service_type, square_feet FROM app.estimates WHERE id = $1', [est.body.data.estimateId]);
+  assert.equal(e.rows[0].service_type, 'Sealcoating');
+  assert.equal(e.rows[0].square_feet, '2400.00');
+
+  // Retries of the same submission don't file a second inquiry, and another tenant is refused.
+  const again = await neff.post('/inbound/website-form').set('X-Inbound-Secret', 'shh').send(form);
+  assert.equal(again.body.data.threadId, r.body.data.threadId);
+  assert.equal(again.body.data.duplicate, true);
+  assert.equal((await api('muskingum').post('/inbound/website-form').set('X-Inbound-Secret', 'shh').send(form)).status, 403);
+
+  const sent = [];
+  const originalSender = svc.setEmailSender(async (p) => { sent.push(p); return true; });
+  process.env.RESEND_API_KEY = 're_test';
+  process.env.FORM_FROM_EMAIL = 'forms@example.test';
+  try {
+    const reply = await neff.post(`/threads/${th.id}/messages`, S.admin).send({ body: 'Yes, next week works.' });
+    assert.equal(reply.status, 201);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].to, 'wendy@example.test');
+    assert.match(sent[0].text, /next week works/);
+    // Ordinary app threads are not emailed.
+    const app = await neff.post('/threads', S.customer.accessToken).send({ subject: 'Hi', body: 'hello' });
+    await neff.post(`/threads/${app.body.data.id}/messages`, S.admin).send({ body: 'hi back' });
+    assert.equal(sent.length, 1);
+  } finally {
+    delete process.env.RESEND_API_KEY;
+    delete process.env.FORM_FROM_EMAIL;
+    delete process.env.WEBSITE_FORM_SECRET;
+    svc.setEmailSender(originalSender);
+  }
+  assert.equal((await neff.post('/inbound/website-form').set('X-Inbound-Secret', 'shh').send({ ...form, email: 'bad' })).status, 404);
+});
+
 test('Google sign-in creates or links an account', async () => {
   svc.setGoogleVerifier(async (tok) => {
     if (tok !== 'good') throw new Error('bad');

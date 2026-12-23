@@ -15,6 +15,7 @@ const portal = require('./routes/portal');
 const workforce = require('./routes/workforce');
 const field = require('./routes/field');
 const admin = require('./routes/admin');
+const inbound = require('./routes/inbound');
 
 const router = express.Router();
 
@@ -46,6 +47,7 @@ const authLimiter = rateLimit({
 });
 
 router.use(C.tenant);
+router.use('/inbound', inbound.router);
 router.use('/auth', authLimiter, account.auth);
 router.use('/me', account.me);
 router.use('/notifications', account.notifications);
