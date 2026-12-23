@@ -13,23 +13,143 @@ const { q, one, badRequest, notFound, forbidden, ApiError } = require('./http');
 
 // ── Notifications ─────────────────────────────────────────────────────────
 /**
- * Push delivery is pluggable: when PUSH_WEBHOOK_URL is set, each notification is POSTed
- * there with the recipient's device tokens (point it at an FCM/APNs relay such as a
- * Firebase Cloud Function). Without it, notifications are stored in-app only.
+ * Push delivery. iPhones are sent to directly through Apple Push Notification service when
+ * APNS_PRIVATE_KEY (the .p8 file's text) and APNS_KEY_ID are set. APNS_TEAM_ID and
+ * APNS_BUNDLE_ID default to the Neff app's. Tokens Apple reports as dead are removed.
+ * Other devices (and iPhones, when APNs isn't configured) go to PUSH_WEBHOOK_URL if that is
+ * set, e.g. an FCM relay. With neither, notifications are stored in-app only.
  */
-async function sendPush(userIds, payload) {
-  const url = process.env.PUSH_WEBHOOK_URL;
-  if (!url || !userIds.length) return;
-  const devices = await q('SELECT user_id, token, platform FROM app.devices WHERE user_id = ANY($1)', [userIds]);
-  if (!devices.length) return;
-  try {
-    await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.PUSH_WEBHOOK_SECRET || ''}` },
-      body: JSON.stringify({ devices, notification: payload }),
+const http2 = require('http2');
+
+const APNS_HOSTS = { production: 'https://api.push.apple.com', sandbox: 'https://api.sandbox.push.apple.com' };
+
+function apnsConfigured() {
+  return !!(process.env.APNS_PRIVATE_KEY && process.env.APNS_KEY_ID);
+}
+
+const b64url = (buf) => Buffer.from(buf).toString('base64').replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
+
+let apnsJwt = null; // { token, at }
+/** Provider token: an ES256 JWT, reused for up to 50 minutes (Apple allows 20–60). */
+function apnsToken(now = Date.now()) {
+  if (apnsJwt && now - apnsJwt.at < 50 * 60 * 1000) return apnsJwt.token;
+  // Vercel env values sometimes arrive with literal "\n" instead of line breaks.
+  const pem = process.env.APNS_PRIVATE_KEY.replace(/\\n/g, '\n').trim();
+  const header = b64url(JSON.stringify({ alg: 'ES256', kid: process.env.APNS_KEY_ID.trim() }));
+  const claims = b64url(JSON.stringify({ iss: (process.env.APNS_TEAM_ID || 'RW6WZGVLVL').trim(), iat: Math.floor(now / 1000) }));
+  const sig = crypto.sign('sha256', Buffer.from(`${header}.${claims}`), { key: pem, dsaEncoding: 'ieee-p1363' });
+  apnsJwt = { token: `${header}.${claims}.${b64url(sig)}`, at: now };
+  return apnsJwt.token;
+}
+
+/** Default transport: one HTTP/2 POST to Apple. Resolves { status, reason }. */
+function apnsRequest(host, deviceToken, headers, body) {
+  return new Promise((resolve) => {
+    let client;
+    try { client = http2.connect(host); } catch (e) { resolve({ status: 0, reason: e.message }); return; }
+    let req = null; let settled = false;
+    const done = (out, abort = false) => {
+      if (settled) return;
+      settled = true;
+      // A stalled or failed request is cancelled and its session destroyed, not closed gracefully.
+      if (abort) { try { req?.close(http2.constants.NGHTTP2_CANCEL); } catch { /* gone */ } client.destroy(); }
+      else { try { client.close(); } catch { /* already closed */ } }
+      resolve(out);
+    };
+    client.on('error', (e) => done({ status: 0, reason: e.message }, true));
+    client.setTimeout(10000, () => done({ status: 0, reason: 'timeout' }, true));
+    req = client.request({ ':method': 'POST', ':path': `/3/device/${deviceToken}`, ...headers });
+    let status = 0; let data = '';
+    req.on('response', (h) => { status = h[':status']; });
+    req.setEncoding('utf8');
+    req.on('data', (c) => { data += c; });
+    req.on('end', () => {
+      let reason = '';
+      try { reason = data ? JSON.parse(data).reason || '' : ''; } catch { reason = data.slice(0, 100); }
+      done({ status, reason });
     });
-  } catch (e) {
-    console.error('push relay failed:', e.message);
+    req.on('error', (e) => done({ status: 0, reason: e.message }, true));
+    req.end(body);
+  });
+}
+let apnsTransport = apnsRequest;
+/** Tests swap the transport; returns the previous one. */
+function setApnsTransport(fn) { const prev = apnsTransport; apnsTransport = fn || apnsRequest; return prev; }
+
+/** Bundle id per company app (mobile/ios/project.yml); a token only accepts its own app's topic. */
+const APNS_TOPICS = { neff: 'com.neffpaving.app', muskingum: 'com.muskingummaterials.app', austin: 'com.austintrucking.app' };
+const apnsTopic = (app) => (!app || app === 'neff') && process.env.APNS_BUNDLE_ID
+  ? process.env.APNS_BUNDLE_ID
+  : (Object.hasOwn(APNS_TOPICS, app || 'neff') ? APNS_TOPICS[app || 'neff'] : APNS_TOPICS.neff);
+
+const APNS_MAX_BYTES = 4096;
+/** The alert JSON, with title and body trimmed until it fits Apple's 4 KB payload limit. */
+function apnsBody(payload) {
+  const build = (title, body) => JSON.stringify({
+    aps: { alert: { title, body }, sound: 'default' },
+    type: payload.type, ...(payload.data || {}),
+  });
+  let title = String(payload.title || '').slice(0, 200);
+  let body = String(payload.body || '');
+  let json = build(title, body);
+  while (Buffer.byteLength(json) > APNS_MAX_BYTES && body.length) {
+    body = body.slice(0, Math.max(0, Math.floor(body.length * 0.8) - 1)) + (body.length > 1 ? '…' : '');
+    if (body === '…') body = '';
+    json = build(title, body);
+  }
+  if (Buffer.byteLength(json) > APNS_MAX_BYTES) json = build(title.slice(0, 60), '');
+  return json;
+}
+
+async function sendApns(devices, payload) {
+  const body = apnsBody(payload);
+  const base = {
+    authorization: `bearer ${apnsToken()}`,
+    'apns-push-type': 'alert', 'apns-priority': '10',
+    'content-type': 'application/json',
+  };
+  const startedAt = new Date();
+  const dead = [];
+  await Promise.all(devices.map(async (d) => {
+    const headers = { ...base, 'apns-topic': apnsTopic(d.app) };
+    // TestFlight and App Store builds use production; Xcode installs use the sandbox. A token
+    // the production host rejects as a bad token is retried once on the sandbox.
+    let out = await apnsTransport(APNS_HOSTS.production, d.token, headers, body);
+    if (out.status === 400 && out.reason === 'BadDeviceToken') out = await apnsTransport(APNS_HOSTS.sandbox, d.token, headers, body);
+    if (out.status === 200) return;
+    if (out.status === 410 || (out.status === 400 && out.reason === 'BadDeviceToken')) dead.push(d.token);
+    else console.error('APNs push failed:', out.status, out.reason);
+  }));
+  // Only rows not re-registered while the push was in flight.
+  if (dead.length) await q('DELETE FROM app.devices WHERE token = ANY($1) AND updated_at <= $2', [dead, startedAt]).catch(() => {});
+}
+
+async function sendPush(userIds, payload) {
+  if (!userIds.length) return;
+  const url = process.env.PUSH_WEBHOOK_URL;
+  const apns = apnsConfigured();
+  if (!url && !apns) return;
+  const devices = await q('SELECT user_id, token, platform, app FROM app.devices WHERE user_id = ANY($1)', [userIds]);
+  if (!devices.length) return;
+  const ios = apns ? devices.filter((d) => d.platform === 'ios') : [];
+  let rest = apns ? devices.filter((d) => d.platform !== 'ios') : devices;
+  if (ios.length) {
+    try { await sendApns(ios, payload); } catch (e) {
+      // E.g. a malformed APNS_PRIVATE_KEY: fall back to the relay rather than drop the push.
+      console.error('APNs push failed:', e.message);
+      rest = devices;
+    }
+  }
+  if (url && rest.length) {
+    try {
+      await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.PUSH_WEBHOOK_SECRET || ''}` },
+        body: JSON.stringify({ devices: rest, notification: payload }),
+      });
+    } catch (e) {
+      console.error('push relay failed:', e.message);
+    }
   }
 }
 
@@ -282,4 +402,5 @@ module.exports = {
   notify, usersWithRoles, adminIds, audit, upload, uploadedPath, mediaKind, UPLOAD_DIR, uploadHeaders, MEDIA_TYPES,
   encrypt, decrypt, verifyGoogle, setGoogleVerifier, JOB_SELECT, assignedPredicate,
   loadInternalJob, loadCustomerJob, CUSTOMER_VISIBLE_MEDIA, sendEmail, emailConfigured, setEmailSender,
+  sendPush, setApnsTransport, apnsBody,
 };
