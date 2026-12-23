@@ -179,6 +179,7 @@ with Postgres and media storage on Supabase:
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Uploads go to the public `media` bucket (created automatically) |
 | `JWT_SECRET`, `DATA_ENCRYPTION_KEY` | `openssl rand -hex 32` each |
 | `SUPER_ADMIN_EMAIL`, `PUBLIC_BASE_URL`, `GOOGLE_CLIENT_IDS` | as above |
+| `GOOGLE_PLACES_API_KEY` | Optional. A Google Maps Platform key with Places API (New) enabled. Shows the company's Google Business Profile rating and newest 5 reviews in the Reviews tab; link the listing once with `PUT /api/v1/admin/reviews/google`. Reviews are fetched live and cached 1 hour in memory (Google's terms don't allow storing them). |
 
 Setup runs on the first request of each instance. Vercel limits request bodies to 4.5 MB, so
 photos (resized to 2560 px by both apps) upload fine, but long videos need a host without that

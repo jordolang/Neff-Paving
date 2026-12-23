@@ -223,7 +223,8 @@ admins via `PUT /admin/roles/:key`.
 
 ### Public (any signed-in user)
 | GET | `/gallery` | `[GalleryItem]` shared by other customers |
-| GET | `/reviews` | published `[Review]` |
+| GET | `/reviews` | published `[Review]`: app reviews plus the newest Google reviews (`source: "google"`, negative `id`, `customer: null`, `authorName`, `authorPhotoUrl`, `authorUrl`, `reviewUrl`, `relativeTime`), newest first |
+| GET | `/reviews/summary` | `{ app: { rating, reviewCount }, google: { placeId, name, rating, reviewCount, mapsUrl, writeReviewUrl } \| null }` |
 | GET | `/company` | `{ key, name, phone, email, address, primaryColor, website }` (no auth needed) |
 
 ### Messages & notifications (everyone)
@@ -315,6 +316,7 @@ customer has never signed in, staff replies on the thread are also emailed to th
 | GET/POST/PUT/DELETE | `/admin/job-postings[/:id]` `{ title, description, payRange, isOpen }` | `job_postings.manage` |
 | DELETE | `/admin/crews/:id` | `crews.manage` |
 | GET | `/admin/reviews` · PUT `/admin/reviews/:id` `{ isPublished, response }` | `reviews.manage` |
+| GET | `/admin/reviews/google` · PUT `/admin/reviews/google` `{ placeId? }` (omit to find the listing by company name) or `{ clear: true }` | `reviews.manage` |
 | PUT | `/admin/media/:id` `{ isPublic, caption }` · DELETE | `gallery.manage` |
 | POST | `/admin/accounts/:customerId/close` | `accounts.close` `{ reason?, force? }` — 409 if unpaid invoices unless `force: true` |
 | GET | `/admin/dashboard` (`users.manage` or `invoices.manage`) | `{ activeJobs, clockedIn, pendingEstimates, pendingTimeOff, overdueInvoices, revenueMtd }` |

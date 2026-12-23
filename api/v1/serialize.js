@@ -197,7 +197,7 @@ function review(r) {
     id: r.id, jobId: r.job_id,
     customer: r.customer_id ? { id: r.customer_id, name: `${r.customer_first || ''} ${initial}`.trim() } : null,
     rating: r.rating, comment: r.comment, isPublished: r.is_published, response: r.response,
-    createdAt: iso(r.created_at),
+    createdAt: iso(r.created_at), source: 'app',
   };
 }
 

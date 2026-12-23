@@ -772,6 +772,11 @@ class Review {
     this.isPublished = false,
     this.response,
     this.createdAt,
+    this.source = 'app',
+    this.authorName,
+    this.authorPhotoUrl,
+    this.reviewUrl,
+    this.relativeTime,
   });
 
   factory Review.fromJson(Json j) => Review(
@@ -783,6 +788,11 @@ class Review {
         isPublished: asBool(j['isPublished']),
         response: asStringOrNull(j['response']),
         createdAt: asDate(j['createdAt']),
+        source: asStringOrNull(j['source']) ?? 'app',
+        authorName: asStringOrNull(j['authorName']),
+        authorPhotoUrl: asStringOrNull(j['authorPhotoUrl']),
+        reviewUrl: asStringOrNull(j['reviewUrl']),
+        relativeTime: asStringOrNull(j['relativeTime']),
       );
 
   final int id;
@@ -793,6 +803,37 @@ class Review {
   final bool isPublished;
   final String? response;
   final DateTime? createdAt;
+
+  /// 'app' (left in this app) or 'google' (from the company's Google Business Profile).
+  final String source;
+  final String? authorName;
+  final String? authorPhotoUrl;
+  final String? reviewUrl;
+  final String? relativeTime;
+
+  bool get isGoogle => source == 'google';
+  String get displayName => customer?.name ?? authorName ?? '';
+}
+
+/// The company's Google listing: overall rating, count and links (`GET /reviews/summary`).
+class GoogleListing {
+  const GoogleListing({this.rating, this.reviewCount = 0, this.mapsUrl, this.writeReviewUrl});
+
+  static GoogleListing? maybe(Object? v) {
+    if (v is! Map) return null;
+    final j = Map<String, dynamic>.from(v);
+    return GoogleListing(
+      rating: asDouble(j['rating']),
+      reviewCount: asInt(j['reviewCount']),
+      mapsUrl: asStringOrNull(j['mapsUrl']),
+      writeReviewUrl: asStringOrNull(j['writeReviewUrl']),
+    );
+  }
+
+  final double? rating;
+  final int reviewCount;
+  final String? mapsUrl;
+  final String? writeReviewUrl;
 }
 
 class GalleryItem {

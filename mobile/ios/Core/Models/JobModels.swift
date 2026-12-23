@@ -203,6 +203,26 @@ struct Review: Codable, Hashable, Identifiable {
     var isPublished: Bool?
     var response: String?
     var createdAt: Date?
+    /// "app" (left in this app) or "google" (from the company's Google Business Profile).
+    var source: String?
+    var authorName: String?
+    var authorPhotoUrl: URL?
+    var reviewUrl: URL?
+    var relativeTime: String?
+
+    var isGoogle: Bool { source == "google" }
+    var displayName: String? { customer?.name ?? authorName }
+}
+
+/// `GET /reviews/summary`: the company's Google listing (nil when not set up) and app review stats.
+struct ReviewSummary: Codable, Hashable {
+    struct Google: Codable, Hashable {
+        var rating: Double?
+        var reviewCount: Int?
+        var mapsUrl: URL?
+        var writeReviewUrl: URL?
+    }
+    var google: Google?
 }
 
 struct GalleryItem: Codable, Hashable, Identifiable {

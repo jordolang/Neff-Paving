@@ -27,6 +27,8 @@ CREATE TABLE IF NOT EXISTS companies (
     invoice_prefix VARCHAR(8) NOT NULL DEFAULT 'INV',
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- Google Business Profile listing (Places API place ID) whose reviews the apps show.
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS google_place_id VARCHAR(255);
 
 CREATE TABLE IF NOT EXISTS roles (
     key VARCHAR(32) PRIMARY KEY,
