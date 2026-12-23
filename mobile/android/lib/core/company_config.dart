@@ -24,10 +24,11 @@ class CompanyConfig {
 
   /// API base URL. Override at build time:
   /// `--dart-define=API_BASE_URL=https://api.example.com/api/v1`.
-  /// Defaults to the host machine as seen from the Android emulator.
+  /// Defaults to the hosted server; for a local server from the Android
+  /// emulator pass `--dart-define=API_BASE_URL=http://10.0.2.2:3000/api/v1`.
   String get apiBaseUrl => const String.fromEnvironment(
         'API_BASE_URL',
-        defaultValue: 'http://10.0.2.2:3000/api/v1',
+        defaultValue: 'https://neff-service-api.vercel.app/api/v1',
       );
 
   /// Google OAuth *Web* client id used as `serverClientId` so the native
