@@ -101,7 +101,7 @@ module.exports = async function handler(req, res) {
   }
 
   const apiKey = process.env.RESEND_API_KEY;
-  if (!apiKey) {
+  if (!apiKey && !appInboxConfigured()) {
     // Never imply success: the page's email fallback depends on an honest failure.
     console.error('[send-form] RESEND_API_KEY is not set');
     return res.status(500).json({ ok: false, error: 'Email is not configured' });
@@ -147,6 +147,19 @@ module.exports = async function handler(req, res) {
   const attachment = buildAttachment(body.attachment);
   if (attachment) payload.attachments = [attachment];
 
+  // Email the office first, then copy contact and estimate forms into the app's Messages.
+  // Either delivery counts: the visitor only sees a failure when the message reached
+  // neither the inbox nor the app, so the page's email fallback stays honest.
+  const emailed = apiKey ? await sendEmail(apiKey, payload) : { ok: false };
+  const inApp = APP_FORMS.has(body.form) ? await forwardToApp(body) : false;
+
+  if (emailed.ok || inApp) {
+    return res.status(200).json({ ok: true, id: emailed.id, app: inApp });
+  }
+  return res.status(502).json({ ok: false, error: 'Could not send the message' });
+};
+
+async function sendEmail(apiKey, payload) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), SEND_TIMEOUT_MS);
   try {
@@ -163,18 +176,62 @@ module.exports = async function handler(req, res) {
     if (!resend.ok) {
       const detail = await resend.text().catch(() => '');
       console.error('[send-form] Resend rejected the send:', resend.status, detail.slice(0, 500));
-      return res.status(502).json({ ok: false, error: 'Could not send the message' });
+      return { ok: false };
     }
 
     const { id } = await resend.json().catch(() => ({}));
-    return res.status(200).json({ ok: true, id });
+    return { ok: true, id };
   } catch (err) {
     console.error('[send-form] send failed:', err && err.message);
-    return res.status(502).json({ ok: false, error: 'Could not send the message' });
+    return { ok: false };
   } finally {
     clearTimeout(timer);
   }
-};
+}
+
+/**
+ * The Neff app's API (Vercel project neff-service-api) turns these forms into Messages
+ * threads the office answers from the app. Needs MOBILE_API_URL (…/api/v1) and
+ * WEBSITE_FORM_SECRET, the same secret set on the API project.
+ */
+const APP_FORMS = new Set(['contact', 'estimate']);
+const APP_FIELDS = ['form', 'name', 'email', 'phone', 'message', 'project_type', 'address', 'notes', 'area_sqft'];
+
+function appInboxConfigured() {
+  return !!(process.env.MOBILE_API_URL && process.env.WEBSITE_FORM_SECRET);
+}
+
+async function forwardToApp(body) {
+  if (!appInboxConfigured()) return false;
+  const data = {};
+  for (const k of APP_FIELDS) {
+    if (typeof body[k] === 'string' || typeof body[k] === 'number') data[k] = String(body[k]).slice(0, MAX_FIELD_LEN);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), SEND_TIMEOUT_MS);
+  try {
+    const r = await fetch(`${process.env.MOBILE_API_URL.replace(/\/$/, '')}/inbound/website-form`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Company': process.env.MOBILE_API_COMPANY || 'neff',
+        'X-Inbound-Secret': process.env.WEBSITE_FORM_SECRET,
+      },
+      body: JSON.stringify(data),
+      signal: controller.signal,
+    });
+    if (!r.ok) {
+      console.error('[send-form] app inbox rejected the form:', r.status, (await r.text().catch(() => '')).slice(0, 300));
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.error('[send-form] app inbox unreachable:', err && err.message);
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 function safeParse(s) {
   try {
