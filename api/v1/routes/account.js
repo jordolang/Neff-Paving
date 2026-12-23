@@ -211,7 +211,7 @@ pub.get('/company', (req, res) => ok(res, S.company(req.company)));
 pub.get('/gallery', C.authenticate, wrap(async (req, res) => {
   const jobs = await q(
     `SELECT j.id, j.title, j.service_address, j.created_at, u.first_name, u.last_name
-     FROM app.jobs j JOIN app.users u ON u.id = j.customer_id
+     FROM app.jobs j LEFT JOIN app.users u ON u.id = j.customer_id
      WHERE j.company_id = $1 AND j.shared_publicly ORDER BY j.updated_at DESC LIMIT 100`,
     [req.company.id],
   );
@@ -225,7 +225,7 @@ pub.get('/gallery', C.authenticate, wrap(async (req, res) => {
     const rv = reviews.find((r) => r.job_id === j.id);
     return {
       id: j.id, jobId: j.id, jobTitle: j.title,
-      customerName: `${j.first_name} ${j.last_name ? `${j.last_name[0]}.` : ''}`.trim(),
+      customerName: `${j.first_name || ''} ${j.last_name ? `${j.last_name[0]}.` : ''}`.trim(),
       city: (j.service_address || {}).city || '',
       media: media.filter((m) => m.job_id === j.id).map((m) => S.media(m, req.base)),
       review: rv ? S.review(rv) : null, createdAt: S.iso(j.created_at),
