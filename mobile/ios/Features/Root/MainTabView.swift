@@ -1,18 +1,41 @@
 import SwiftUI
 
 /// Tabs built from the signed-in user's permissions. Every user lands on Profile first.
+/// iOS shows at most five tabs, so when Messages would push the count past five, Profile
+/// moves to the top of the More menu and the user lands on their first work tab instead.
 struct MainTabView: View {
-    enum Tab: Hashable { case profile, admin, clock, jobs, projects, estimates, billing, schedule, more }
+    enum Tab: Hashable { case profile, admin, clock, jobs, projects, estimates, billing, schedule, messages, more }
 
     @EnvironmentObject private var session: Session
     @EnvironmentObject private var push: PushNotifications
-    @State private var selection: Tab = .profile
+    @State private var selection: Tab? = nil
+    @State private var unread = 0
+
+    /// Work tabs between Profile and More, in order.
+    private var workTabs: [Tab] {
+        let p = session.permissions
+        var tabs: [Tab] = []
+        if p.isAdminArea { tabs.append(.admin) }
+        if p.has(.timeClock) { tabs.append(.clock) }
+        if p.canSeeJobs { tabs.append(.jobs) }
+        if p.has(.portalUse) && !session.isInternal { tabs += [.projects, .estimates, .billing] }
+        if p.has(.scheduleView) && !p.isAdminArea { tabs.append(.schedule) }
+        if p.has(.messagesSend) { tabs.append(.messages) }
+        return tabs
+    }
+
+    /// Profile, the work tabs and More must fit in five.
+    private var profileIsTab: Bool { workTabs.count + 2 <= 5 }
 
     var body: some View {
         let p = session.permissions
-        TabView(selection: $selection) {
-            NavigationStack { ProfileView() }
-                .tabItem { Label("Profile", systemImage: "person.crop.circle") }.tag(Tab.profile)
+        let work = workTabs
+        let showProfile = profileIsTab
+        TabView(selection: Binding(get: { selection ?? (showProfile ? .profile : work.first ?? .more) }, set: { selection = $0 })) {
+            if showProfile {
+                NavigationStack { ProfileView() }
+                    .tabItem { Label("Profile", systemImage: "person.crop.circle") }.tag(Tab.profile)
+            }
 
             if p.isAdminArea {
                 NavigationStack { AdminDashboardView() }
@@ -38,17 +61,41 @@ struct MainTabView: View {
                 NavigationStack { MyScheduleView() }
                     .tabItem { Label("Schedule", systemImage: "calendar") }.tag(Tab.schedule)
             }
-            NavigationStack { MoreMenuView() }
+            if p.has(.messagesSend) {
+                NavigationStack { ThreadsView() }
+                    .tabItem { Label("Messages", systemImage: "bubble.left.and.bubble.right") }.tag(Tab.messages)
+                    .badge(unread)
+            }
+            NavigationStack { MoreMenuView(showsProfile: !showProfile) }
                 .tabItem { Label("More", systemImage: "ellipsis.circle") }.tag(Tab.more)
         }
+        .task { await pollUnread() }
+        .onReceive(NotificationCenter.default.publisher(for: .messagesChanged)) { _ in Task { await refreshUnread() } }
         .overlay(alignment: .top) { OfflineBanner() }
         .sheet(item: Binding(get: { push.openedJobId.map(JobLink.init) }, set: { push.openedJobId = $0?.id })) { link in
             NavigationStack {
                 if session.isInternal { JobDetailView(jobId: link.id) } else { PortalJobDetailView(jobId: link.id) }
             }
         }
-        .sheet(item: Binding(get: { push.openedThreadId.map(JobLink.init) }, set: { push.openedThreadId = $0?.id })) { _ in
-            NavigationStack { ThreadsView() }
+        .onChange(of: push.openedThreadId) { _, threadId in
+            guard threadId != nil, session.permissions.has(.messagesSend) else { return }
+            selection = .messages
+            push.openedThreadId = nil
+            Task { await refreshUnread() }
+        }
+    }
+
+    private func refreshUnread() async {
+        guard session.permissions.has(.messagesSend),
+              let threads = try? await session.api.get("/threads") as [MessageThread] else { return }
+        unread = threads.reduce(0) { $0 + ($1.unreadCount ?? 0) }
+    }
+
+    /// Keeps the Messages badge current while the app is open.
+    private func pollUnread() async {
+        while !Task.isCancelled {
+            await refreshUnread()
+            try? await Task.sleep(nanoseconds: 30_000_000_000)
         }
     }
 }
@@ -70,13 +117,18 @@ private struct OfflineBanner: View {
 
 /// Everything else, grouped and filtered by permission.
 struct MoreMenuView: View {
+    /// True when Profile doesn't fit in the tab bar and lives here instead.
+    var showsProfile = false
     @EnvironmentObject private var session: Session
 
     var body: some View {
         let p = session.permissions
         List {
+            if showsProfile {
+                Section { link(session.user?.fullName.nilIfBlank ?? "My Profile", "person.crop.circle") { ProfileView() } }
+            }
             Section("Stay in touch") {
-                if p.has(.messagesSend) { link("Messages", "bubble.left.and.bubble.right") { ThreadsView() } }
+                if p.has(.contactsView) { link("Team Directory", "person.2") { TeamDirectoryView() } }
                 link("Notifications", "bell") { NotificationsView() }
                 link("Contact \(AppConfig.current.displayName)", "phone.bubble") { CompanyContactView() }
             }
