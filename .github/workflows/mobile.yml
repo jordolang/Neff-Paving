@@ -91,3 +91,15 @@ jobs:
           for f in neff muskingum austin; do
             flutter build apk --debug --flavor "$f" -t "lib/main_$f.dart"
           done
+      - name: Build installable release APKs
+        run: |
+          mkdir -p ../apks
+          for f in neff muskingum austin; do
+            flutter build apk --release --flavor "$f" -t "lib/main_$f.dart"
+            cp "build/app/outputs/flutter-apk/app-$f-release.apk" "../apks/$f.apk"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apks
+          path: mobile/apks/*.apk
+          retention-days: 14
