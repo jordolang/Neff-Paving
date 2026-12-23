@@ -1119,6 +1119,16 @@ footer { background: #08080a; border-top: 1px solid var(--line); padding: 64px 0
 .data-form .form-status.ok { background: rgba(52,199,123,.12); border: 1px solid rgba(52,199,123,.4); color: #8be0b3; }
 .data-form .form-status.err { background: rgba(255,90,90,.1); border: 1px solid rgba(255,90,90,.4); color: #ff9b9b; }
 
+/* Generic submission status, used by the homepage contact form. Pages with their
+   own .form-status block (estimate-form, careers) override this harmlessly. The
+   link rule matters everywhere: the global `a { text-decoration: none }` would
+   otherwise render the email-fallback link as plain, unclickable-looking text. */
+.form-status { margin-top: 14px; padding: 14px 16px; border-radius: var(--radius-sm); font-size: .95rem; display: none; }
+.form-status.show { display: block; }
+.form-status.ok { background: rgba(52,199,123,.12); border: 1px solid rgba(52,199,123,.4); color: #8be0b3; }
+.form-status.err { background: rgba(255,90,90,.1); border: 1px solid rgba(255,90,90,.4); color: #ff9b9b; }
+.form-status a { color: inherit; text-decoration: underline; font-weight: 600; }
+
 @media (max-width: 860px) {
     .legal-layout { grid-template-columns: 1fr; gap: 28px; }
     .legal-toc { position: static; }
@@ -1455,3 +1465,52 @@ footer     { background: rgba(8,8,10,.90);  background-image: var(--grain), line
     .hero-slide { transition: none; }
     .hero-slide.is-active img { animation: none; }
 }
+
+/* ---------------------------------------------------------------------------
+   Service-area FAQ (accordion) — used on /areas/*-paving pages
+--------------------------------------------------------------------------- */
+.faq-list {
+    max-width: 860px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+.faq-item {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 0 22px;
+    transition: border-color .2s ease;
+}
+.faq-item[open] { border-color: rgba(245,165,36,.45); }
+.faq-item summary {
+    list-style: none;
+    cursor: pointer;
+    font-family: var(--font-head);
+    font-weight: 500;
+    font-size: 1.12rem;
+    color: var(--text);
+    padding: 20px 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+}
+.faq-item summary::-webkit-details-marker { display: none; }
+.faq-item summary::after {
+    content: "+";
+    color: var(--gold);
+    font-size: 1.6rem;
+    line-height: 1;
+    font-weight: 300;
+    transition: transform .2s ease;
+}
+.faq-item[open] summary::after { transform: rotate(45deg); }
+.faq-item p {
+    margin: 0;
+    padding: 0 0 22px;
+    color: var(--muted);
+    line-height: 1.7;
+}
+.faq-item p a { color: var(--gold); }

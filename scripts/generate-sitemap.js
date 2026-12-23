@@ -12,7 +12,7 @@ const publicDir = join(projectRoot, 'dist') // Output directory
 
 // Site configuration
 const siteConfig = {
-  baseUrl: 'https://neff-paving.com', // Replace with actual domain
+  baseUrl: 'https://www.neffpaving.com',
   defaultChangeFreq: 'monthly',
   defaultPriority: '0.7'
 }
@@ -51,50 +51,56 @@ const pages = [
   },
   // Service landing pages
   {
-    url: '/services/residential-asphalt.html',
+    url: '/services/residential-asphalt',
     changeFreq: 'monthly',
     priority: '0.9',
     lastMod: new Date().toISOString().split('T')[0]
   },
   {
-    url: '/services/commercial-asphalt.html',
+    url: '/services/commercial-asphalt',
     changeFreq: 'monthly',
     priority: '0.9',
     lastMod: new Date().toISOString().split('T')[0]
   },
   {
-    url: '/services/concrete-solutions.html',
+    url: '/services/concrete-solutions',
     changeFreq: 'monthly',
     priority: '0.9',
     lastMod: new Date().toISOString().split('T')[0]
   },
   {
-    url: '/services/maintenance.html',
+    url: '/services/maintenance',
     changeFreq: 'monthly',
     priority: '0.9',
     lastMod: new Date().toISOString().split('T')[0]
   },
   // Area landing pages
   {
-    url: '/areas/columbus-paving.html',
+    url: '/areas/columbus-paving',
     changeFreq: 'monthly',
     priority: '0.9',
     lastMod: new Date().toISOString().split('T')[0]
   },
   {
-    url: '/areas/zanesville-paving.html',
+    url: '/areas/zanesville-paving',
     changeFreq: 'monthly',
     priority: '0.9',
     lastMod: new Date().toISOString().split('T')[0]
   },
   {
-    url: '/areas/newark-paving.html',
+    url: '/areas/newark-paving',
     changeFreq: 'monthly',
     priority: '0.9',
     lastMod: new Date().toISOString().split('T')[0]
   },
   {
-    url: '/areas/lancaster-paving.html',
+    url: '/areas/lancaster-paving',
+    changeFreq: 'monthly',
+    priority: '0.9',
+    lastMod: new Date().toISOString().split('T')[0]
+  },
+  {
+    url: '/areas/cambridge-paving',
     changeFreq: 'monthly',
     priority: '0.9',
     lastMod: new Date().toISOString().split('T')[0]
@@ -226,7 +232,7 @@ function generateStructuredData() {
         "description": "Professional paving contractor specializing in residential driveways, commercial parking lots, and maintenance services.",
         "priceRange": "$$",
         "telephone": "+1-740-453-3063",
-        "email": "neffpaving@gmail.com",
+        "email": "neffpavingzanesville@gmail.com",
         "url": siteConfig.baseUrl,
         "address": {
           "@type": "PostalAddress", 
@@ -439,7 +445,7 @@ function generateMetaTags() {
 <meta name="business:contact_data:postal_code" content="43701">
 <meta name="business:contact_data:country_name" content="United States">
 <meta name="business:contact_data:phone_number" content="+1-740-453-3063">
-<meta name="business:contact_data:email" content="neffpaving@gmail.com">
+<meta name="business:contact_data:email" content="neffpavingzanesville@gmail.com">
 
 <!-- Theme Color -->
 <meta name="theme-color" content="#2C2C2C">

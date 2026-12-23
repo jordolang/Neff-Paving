@@ -14,10 +14,10 @@
 
     <!-- Open Graph / Facebook -->
     <meta property="og:type" content="website">
-    <meta property="og:url" content="https://neffpaving.co/areas/columbus-paving.html">
+    <meta property="og:url" content="https://www.neffpaving.com/areas/columbus-paving">
     <meta property="og:title" content="Columbus Paving Contractor | Neff Paving">
     <meta property="og:description" content="Asphalt paving and concrete for Columbus, Ohio homes and businesses. ODOT Certified, family-owned since 1999. Free estimates from Neff Paving.">
-    <meta property="og:image" content="https://neffpaving.co/opengraph-image.png">
+    <meta property="og:image" content="https://www.neffpaving.com/opengraph-image.png">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
     <meta property="og:site_name" content="Neff Paving">
@@ -27,14 +27,16 @@
     <meta property="twitter:card" content="summary_large_image">
     <meta property="twitter:title" content="Columbus Paving Contractor | Neff Paving">
     <meta property="twitter:description" content="Asphalt paving and concrete for Columbus, Ohio homes and businesses. ODOT Certified, family-owned since 1999. Free estimates from Neff Paving.">
-    <meta property="twitter:image" content="https://neffpaving.co/opengraph-image.png">
+    <meta property="twitter:image" content="https://www.neffpaving.com/opengraph-image.png">
 
     <!-- Local Business Meta -->
     <meta name="geo.region" content="US-OH">
-    <meta name="geo.placename" content="Zanesville, Ohio">
+    <meta name="geo.placename" content="Columbus, Ohio">
+    <meta name="geo.position" content="39.9612;-82.9988">
+    <meta name="ICBM" content="39.9612, -82.9988">
     <meta name="theme-color" content="#0e1117">
 
-    <link rel="canonical" href="https://neffpaving.co/areas/columbus-paving.html">
+    <link rel="canonical" href="https://www.neffpaving.com/areas/columbus-paving">
 
     <!-- Favicon -->
     <link rel="icon" type="image/x-icon" href="/favicon.ico">
@@ -54,60 +56,112 @@
     <script type="application/ld+json">
         {
           "@context": "https://schema.org",
-          "@type": "LocalBusiness",
-          "name": "Neff Paving — Columbus, OH",
-          "description": "Asphalt paving and concrete contractor serving Columbus and Franklin County, Ohio.",
-          "url": "https://neffpaving.co/areas/columbus-paving.html",
-          "telephone": "+1-740-548-7014",
-          "areaServed": [
+          "@graph": [
             {
-              "@type": "City",
-              "name": "Columbus"
+              "@type": "LocalBusiness",
+              "@id": "https://www.neffpaving.com/areas/columbus-paving#business",
+              "name": "Neff Paving — Columbus, OH",
+              "description": "Asphalt paving, concrete, and sealcoating contractor serving Columbus and Franklin County, Ohio. Family-owned and ODOT Certified since 1999.",
+              "url": "https://www.neffpaving.com/areas/columbus-paving",
+              "telephone": "+1-740-548-7014",
+              "email": "neffpavingzanesville@gmail.com",
+              "image": "https://www.neffpaving.com/opengraph-image.png",
+              "priceRange": "$",
+              "foundingDate": "1999",
+              "parentOrganization": {
+                "@type": "Organization",
+                "name": "Neff Paving",
+                "url": "https://www.neffpaving.com/"
+              },
+              "areaServed": [
+                { "@type": "City", "name": "Columbus" },
+                { "@type": "AdministrativeArea", "name": "Franklin County" },
+                { "@type": "City", "name": "Reynoldsburg" },
+                { "@type": "City", "name": "Gahanna" },
+                { "@type": "City", "name": "Westerville" },
+                { "@type": "City", "name": "Dublin" },
+                { "@type": "City", "name": "Hilliard" },
+                { "@type": "City", "name": "Grove City" },
+                { "@type": "City", "name": "Pickerington" },
+                { "@type": "City", "name": "New Albany" }
+              ],
+              "address": {
+                "@type": "PostalAddress",
+                "streetAddress": "1847 Brice Road",
+                "addressLocality": "Reynoldsburg",
+                "addressRegion": "OH",
+                "postalCode": "43068",
+                "addressCountry": "US"
+              },
+              "geo": {
+                "@type": "GeoCoordinates",
+                "latitude": "39.9540",
+                "longitude": "-82.8140"
+              },
+              "openingHoursSpecification": [
+                {
+                  "@type": "OpeningHoursSpecification",
+                  "dayOfWeek": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
+                  "opens": "07:00",
+                  "closes": "19:00"
+                },
+                {
+                  "@type": "OpeningHoursSpecification",
+                  "dayOfWeek": "Saturday",
+                  "opens": "08:00",
+                  "closes": "16:00"
+                }
+              ],
+              "hasOfferCatalog": {
+                "@type": "OfferCatalog",
+                "name": "Paving & Concrete Services in Columbus, OH",
+                "itemListElement": [
+                  { "@type": "Offer", "itemOffered": { "@type": "Service", "name": "Residential Asphalt Paving" } },
+                  { "@type": "Offer", "itemOffered": { "@type": "Service", "name": "Commercial Asphalt & Parking Lots" } },
+                  { "@type": "Offer", "itemOffered": { "@type": "Service", "name": "Concrete Flatwork, Sidewalks & Curbs" } },
+                  { "@type": "Offer", "itemOffered": { "@type": "Service", "name": "Sealcoating & Asphalt Maintenance" } }
+                ]
+              },
+              "sameAs": [
+                "https://www.facebook.com/neffpaving"
+              ]
             },
             {
-              "@type": "City",
-              "name": "Franklin County"
+              "@type": "BreadcrumbList",
+              "@id": "https://www.neffpaving.com/areas/columbus-paving#breadcrumbs",
+              "itemListElement": [
+                { "@type": "ListItem", "position": 1, "name": "Home", "item": "https://www.neffpaving.com/" },
+                { "@type": "ListItem", "position": 2, "name": "Service Areas", "item": "https://www.neffpaving.com/#service-areas" },
+                { "@type": "ListItem", "position": 3, "name": "Columbus, OH", "item": "https://www.neffpaving.com/areas/columbus-paving" }
+              ]
             },
             {
-              "@type": "City",
-              "name": "Reynoldsburg"
-            },
-            {
-              "@type": "City",
-              "name": "Gahanna"
-            },
-            {
-              "@type": "City",
-              "name": "Westerville"
-            },
-            {
-              "@type": "City",
-              "name": "Dublin"
-            },
-            {
-              "@type": "City",
-              "name": "Hilliard"
-            },
-            {
-              "@type": "City",
-              "name": "Grove City"
-            },
-            {
-              "@type": "City",
-              "name": "Pickerington"
-            },
-            {
-              "@type": "City",
-              "name": "New Albany"
+              "@type": "FAQPage",
+              "@id": "https://www.neffpaving.com/areas/columbus-paving#faq",
+              "mainEntity": [
+                {
+                  "@type": "Question",
+                  "name": "Does Neff Paving serve Columbus, Ohio?",
+                  "acceptedAnswer": { "@type": "Answer", "text": "Yes. Neff Paving serves Columbus and the surrounding Franklin County communities — including Reynoldsburg, Gahanna, Westerville, Dublin, Hilliard, Grove City, Pickerington, and New Albany. Our crews dispatch from our Reynoldsburg location on the east side of the metro, so Columbus jobs are close to home." }
+                },
+                {
+                  "@type": "Question",
+                  "name": "How much does it cost to pave a driveway in Columbus, OH?",
+                  "acceptedAnswer": { "@type": "Answer", "text": "Every Columbus driveway is priced after a free on-site estimate. Cost depends on square footage, the condition of the base, drainage, and whether it is a new install or a resurface. Call (740) 548-7014 or request an estimate online and we will measure the job and give you a firm, itemized price with no pressure." }
+                },
+                {
+                  "@type": "Question",
+                  "name": "When is the best time of year to pave in Columbus?",
+                  "acceptedAnswer": { "@type": "Answer", "text": "Hot-mix asphalt lays and compacts best when ground and air temperatures stay above roughly 50°F, so late spring through early fall is ideal in Franklin County. We schedule Columbus projects around Ohio's freeze-thaw cycle and can book early to hold your spot for the paving season." }
+                },
+                {
+                  "@type": "Question",
+                  "name": "Are you licensed and insured to work in Columbus?",
+                  "acceptedAnswer": { "@type": "Answer", "text": "Yes. Neff Paving is ODOT Certified, fully insured and bonded, and HSE Certified. We have been family-owned and operated since 1999 with 40+ years in construction, and we bring the same materials, equipment, and standards to every Columbus residential and commercial job." }
+                }
+              ]
             }
-          ],
-          "address": {
-            "@type": "PostalAddress",
-            "streetAddress": "1847 Brice Road",
-            "addressLocality": "Reynoldsburg",
-            "addressRegion": "OH",
-            "addressCountry": "US"
-          }
+          ]
         }
     </script>
 </head>
@@ -173,7 +227,7 @@
                 </div>
                 <div class="mobile-contact-item">
                     <svg viewBox="0 0 24 24" fill="currentColor"><path d="M20 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z"/></svg>
-                    <a href="mailto:neffpaving@gmail.com">neffpaving@gmail.com</a>
+                    <a href="mailto:neffpavingzanesville@gmail.com">neffpavingzanesville@gmail.com</a>
                 </div>
             </div>
         </nav>
@@ -302,6 +356,32 @@
                     </div>
                 </div>
             </section>
+            <section class="section">
+                <div class="container">
+                    <div class="section-header">
+                        <span class="eyebrow">Columbus Paving FAQ</span>
+                        <h2>Common Questions from Columbus Homeowners &amp; Businesses</h2>
+                    </div>
+                    <div class="faq-list">
+                        <details class="faq-item">
+                            <summary>Does Neff Paving serve Columbus, Ohio?</summary>
+                            <p>Yes. Neff Paving serves Columbus and the surrounding Franklin County communities — including Reynoldsburg, Gahanna, Westerville, Dublin, Hilliard, Grove City, Pickerington, and New Albany. Our crews dispatch from our Reynoldsburg location on the east side of the metro, so Columbus jobs are close to home.</p>
+                        </details>
+                        <details class="faq-item">
+                            <summary>How much does it cost to pave a driveway in Columbus, OH?</summary>
+                            <p>Every Columbus driveway is priced after a free on-site estimate. Cost depends on square footage, the condition of the base, drainage, and whether it is a new install or a resurface. Call <a href="tel:7405487014">(740) 548-7014</a> or <a href="../estimate-form.html">request an estimate online</a> and we will measure the job and give you a firm, itemized price with no pressure.</p>
+                        </details>
+                        <details class="faq-item">
+                            <summary>When is the best time of year to pave in Columbus?</summary>
+                            <p>Hot-mix asphalt lays and compacts best when ground and air temperatures stay above roughly 50°F, so late spring through early fall is ideal in Franklin County. We schedule Columbus projects around Ohio's freeze-thaw cycle and can book early to hold your spot for the paving season.</p>
+                        </details>
+                        <details class="faq-item">
+                            <summary>Are you licensed and insured to work in Columbus?</summary>
+                            <p>Yes. Neff Paving is ODOT Certified, fully insured and bonded, and HSE Certified. We have been family-owned and operated since 1999 with 40+ years in construction, and we bring the same materials, equipment, and standards to every Columbus residential and commercial job.</p>
+                        </details>
+                    </div>
+                </div>
+            </section>
 
         <section class="cta-band">
             <div class="container">
@@ -328,7 +408,7 @@
                                 <a href="https://www.facebook.com/neffpaving" target="_blank" rel="noopener" aria-label="Facebook">
                                     <svg viewBox="0 0 24 24" fill="currentColor"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg>
                                 </a>
-                                <a href="mailto:neffpaving@gmail.com" aria-label="Email">
+                                <a href="mailto:neffpavingzanesville@gmail.com" aria-label="Email">
                                     <svg viewBox="0 0 24 24" fill="currentColor"><path d="M20 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z"/></svg>
                                 </a>
                             </div>
@@ -362,7 +442,7 @@
                             <h4>Contact</h4>
                             <div class="footer-contact compact">
                                 <p>(740) 453-3063</p>
-                                <p>neffpaving@gmail.com</p>
+                                <p>neffpavingzanesville@gmail.com</p>
                                 <p>6575 W Pike<br>Zanesville, OH 43701, USA</p>
                             </div>
                         </div>
@@ -370,7 +450,7 @@
 
                     <div class="footer-arealinks">
                         <p><strong>Services</strong><a href="../services/residential-asphalt.html">Residential Asphalt</a> &middot; <a href="../services/commercial-asphalt.html">Commercial Asphalt</a> &middot; <a href="../services/concrete-solutions.html">Concrete</a> &middot; <a href="../services/maintenance.html">Maintenance & Repair</a></p>
-                        <p><strong>Service Areas</strong><a href="../areas/columbus-paving.html">Columbus, OH</a> &middot; <a href="../areas/zanesville-paving.html">Zanesville, OH</a> &middot; <a href="../areas/newark-paving.html">Newark, OH</a> &middot; <a href="../areas/lancaster-paving.html">Lancaster, OH</a></p>
+                        <p><strong>Service Areas</strong><a href="../areas/columbus-paving.html">Columbus, OH</a> &middot; <a href="../areas/zanesville-paving.html">Zanesville, OH</a> &middot; <a href="../areas/newark-paving.html">Newark, OH</a> &middot; <a href="../areas/lancaster-paving.html">Lancaster, OH</a> &middot; <a href="../areas/cambridge-paving.html">Cambridge, OH</a></p>
                     </div>
 
                     <div class="footer-bottom">

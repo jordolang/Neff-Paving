@@ -111,6 +111,7 @@ export default defineConfig(({ mode }) => {
         'zanesville-paving': resolve(__dirname, 'areas/zanesville-paving.html'),
         'newark-paving': resolve(__dirname, 'areas/newark-paving.html'),
         'lancaster-paving': resolve(__dirname, 'areas/lancaster-paving.html'),
+        'cambridge-paving': resolve(__dirname, 'areas/cambridge-paving.html'),
         // Customer portal
         'customer-portal': resolve(__dirname, 'customer-portal.html'),
         'customer-dashboard': resolve(__dirname, 'customer-dashboard.html')
@@ -558,12 +559,12 @@ export default defineConfig(({ mode }) => {
         const getSiteUrl = () => {
           if (mode === 'vercel' || process.env.VERCEL === '1' || process.env.VERCEL_ENV) {
             // For Vercel, use production domain
-            return 'https://neffpaving.com';
+            return 'https://www.neffpaving.com';
           }
           if (mode === 'github') {
             return 'https://neffpaving.github.io/Neff-Paving';
           }
-          return 'https://neffpaving.com';
+          return 'https://www.neffpaving.com';
         };
 
         const siteUrl = getSiteUrl();
@@ -572,23 +573,24 @@ export default defineConfig(({ mode }) => {
         // Define all public pages (excluding 404)
         const pages = [
           { path: '', priority: '1.0', changefreq: 'weekly' },
-          { path: 'estimate-form.html', priority: '0.9', changefreq: 'monthly' },
-          { path: 'terms.html', priority: '0.3', changefreq: 'yearly' },
-          { path: 'privacy.html', priority: '0.3', changefreq: 'yearly' },
-          { path: 'data-protection.html', priority: '0.3', changefreq: 'yearly' },
-          { path: 'returns.html', priority: '0.3', changefreq: 'yearly' },
-          { path: 'delete-my-data.html', priority: '0.3', changefreq: 'yearly' },
-          { path: 'developer.html', priority: '0.4', changefreq: 'monthly' },
+          { path: 'estimate-form', priority: '0.9', changefreq: 'monthly' },
+          { path: 'terms', priority: '0.3', changefreq: 'yearly' },
+          { path: 'privacy', priority: '0.3', changefreq: 'yearly' },
+          { path: 'data-protection', priority: '0.3', changefreq: 'yearly' },
+          { path: 'returns', priority: '0.3', changefreq: 'yearly' },
+          { path: 'delete-my-data', priority: '0.3', changefreq: 'yearly' },
+          { path: 'developer', priority: '0.4', changefreq: 'monthly' },
           // Service landing pages
-          { path: 'services/residential-asphalt.html', priority: '0.9', changefreq: 'monthly' },
-          { path: 'services/commercial-asphalt.html', priority: '0.9', changefreq: 'monthly' },
-          { path: 'services/concrete-solutions.html', priority: '0.9', changefreq: 'monthly' },
-          { path: 'services/maintenance.html', priority: '0.9', changefreq: 'monthly' },
+          { path: 'services/residential-asphalt', priority: '0.9', changefreq: 'monthly' },
+          { path: 'services/commercial-asphalt', priority: '0.9', changefreq: 'monthly' },
+          { path: 'services/concrete-solutions', priority: '0.9', changefreq: 'monthly' },
+          { path: 'services/maintenance', priority: '0.9', changefreq: 'monthly' },
           // Area landing pages
-          { path: 'areas/columbus-paving.html', priority: '0.9', changefreq: 'monthly' },
-          { path: 'areas/zanesville-paving.html', priority: '0.9', changefreq: 'monthly' },
-          { path: 'areas/newark-paving.html', priority: '0.9', changefreq: 'monthly' },
-          { path: 'areas/lancaster-paving.html', priority: '0.9', changefreq: 'monthly' }
+          { path: 'areas/columbus-paving', priority: '0.9', changefreq: 'monthly' },
+          { path: 'areas/zanesville-paving', priority: '0.9', changefreq: 'monthly' },
+          { path: 'areas/newark-paving', priority: '0.9', changefreq: 'monthly' },
+          { path: 'areas/lancaster-paving', priority: '0.9', changefreq: 'monthly' },
+          { path: 'areas/cambridge-paving', priority: '0.9', changefreq: 'monthly' }
         ];
 
         // Generate sitemap XML
@@ -619,12 +621,12 @@ ${pages.map(page => `  <url>
         // Determine the sitemap URL based on deployment mode
         const getSitemapUrl = () => {
           if (mode === 'vercel' || process.env.VERCEL === '1' || process.env.VERCEL_ENV) {
-            return 'https://neffpaving.com/sitemap.xml';
+            return 'https://www.neffpaving.com/sitemap.xml';
           }
           if (mode === 'github') {
             return 'https://neffpaving.github.io/Neff-Paving/sitemap.xml';
           }
-          return 'https://neffpaving.com/sitemap.xml';
+          return 'https://www.neffpaving.com/sitemap.xml';
         };
 
         const sitemapUrl = getSitemapUrl();

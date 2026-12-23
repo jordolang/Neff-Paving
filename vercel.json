@@ -9,6 +9,19 @@
   },
   "cleanUrls": true,
   "trailingSlash": false,
+  "redirects": [
+    {
+      "source": "/(.*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "^(www\\.)?neffpaving\\.co$"
+        }
+      ],
+      "destination": "https://www.neffpaving.com/$1",
+      "permanent": true
+    }
+  ],
   "rewrites": [
     {
       "source": "/_vercel/speed-insights/script.js",

@@ -8,6 +8,9 @@
     <meta name="description" content="Request a free estimate from Neff Paving. Online estimates are preliminary and based on aerial imagery — a final estimate requires an on-site visit.">
     <meta name="robots" content="index, follow">
 
+    <!-- Canonical URL -->
+    <link rel="canonical" href="https://www.neffpaving.com/estimate-form">
+
     <meta name="theme-color" content="#0b0b0d">
     <link rel="icon" type="image/x-icon" href="/favicon.ico">
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
@@ -199,7 +202,7 @@
                 </div>
                 <div class="mobile-contact-item">
                     <svg viewBox="0 0 24 24" fill="currentColor"><path d="M20 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z"/></svg>
-                    <a href="mailto:neffpaving@gmail.com">neffpaving@gmail.com</a>
+                    <a href="mailto:neffpavingzanesville@gmail.com">neffpavingzanesville@gmail.com</a>
                 </div>
             </div>
         </nav>
@@ -338,7 +341,7 @@
                             <p class="footer-tagline">Commercial &amp; residential asphalt and concrete.<br>Serving Central and Southeastern Ohio.</p>
                             <div class="footer-social">
                                 <a href="https://www.facebook.com/neffpaving" target="_blank" rel="noopener" aria-label="Facebook"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg></a>
-                                <a href="mailto:neffpaving@gmail.com" aria-label="Email"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M20 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z"/></svg></a>
+                                <a href="mailto:neffpavingzanesville@gmail.com" aria-label="Email"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M20 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z"/></svg></a>
                             </div>
                         </div>
                         <div class="footer-section">
@@ -370,7 +373,7 @@
                             <h4>Contact</h4>
                             <div class="footer-contact compact">
                                 <p>(740) 453-3063</p>
-                                <p>neffpaving@gmail.com</p>
+                                <p>neffpavingzanesville@gmail.com</p>
                                 <p>6575 W Pike<br>Zanesville, OH 43701, USA</p>
                             </div>
                         </div>
@@ -433,8 +436,9 @@
         /* =================================================================
            CONFIG
            ================================================================= */
-        // Estimate requests are emailed here via FormSubmit.co (no API key needed).
-        const FORM_EMAIL = "neffpaving@gmail.com";
+        // Requests go to /api/send-form, which emails the office. This address is
+        // only used for the fallback link if that send fails.
+        const FORM_EMAIL = "neffpavingzanesville@gmail.com";
 
         // Map starting view (Zanesville, OH). Searching an address recenters it.
         const MAP_DEFAULT = { lat: 39.9403, lng: -82.0132, zoom: 16 };
@@ -443,7 +447,7 @@
         const el = id => document.getElementById(id);
 
         /* =================================================================
-           Submission — emails the request via FormSubmit.co (no key needed)
+           Submission — posts to /api/send-form, which emails the office
            ================================================================= */
         const form = el("estimate-form");
         const statusEl = el("form-status");
@@ -451,6 +455,27 @@
         function showStatus(msg, ok) {
             statusEl.textContent = msg;
             statusEl.className = "form-status show " + (ok ? "ok" : "err");
+        }
+
+        /* If the send fails for any reason, don't strand the request behind an
+           error message — hand the visitor a pre-addressed email containing
+           everything they typed, so the lead still reaches us. */
+        function mailtoHref(subject, data) {
+            const body = Object.entries(data)
+                .filter(([k, v]) => !k.startsWith("_") && v)
+                .map(([k, v]) => k.replace(/_/g, " ") + ": " + v)
+                .join("\n");
+            return "mailto:" + FORM_EMAIL
+                + "?subject=" + encodeURIComponent(subject)
+                + "&body=" + encodeURIComponent(body.slice(0, 1500));
+        }
+
+        function showSendFailure(subject, data) {
+            statusEl.innerHTML = "We couldn't send that automatically. "
+                + '<a href="' + mailtoHref(subject, data) + '">Send it from your email app instead</a>'
+                + " — everything you typed is already filled in. Or call "
+                + '<a href="tel:7404533063">(740) 453-3063</a>.';
+            statusEl.className = "form-status show err";
         }
 
         form.addEventListener("submit", async (e) => {
@@ -467,29 +492,23 @@
             btn.disabled = true;
             btn.textContent = "Sending…";
 
-            // FormSubmit control fields + a clean subject line.
-            const payload = {
-                _subject: "New estimate request — " + data.name,
-                _template: "table",
-                _captcha: "false",
-                ...data,
-            };
+            const subject = "New estimate request — " + data.name;
 
             try {
-                const res = await fetch("https://formsubmit.co/ajax/" + encodeURIComponent(FORM_EMAIL), {
+                const res = await fetch("/api/send-form", {
                     method: "POST",
                     headers: { "Content-Type": "application/json", "Accept": "application/json" },
-                    body: JSON.stringify(payload),
+                    body: JSON.stringify({ form: "estimate", ...data }),
                 });
-                const out = await res.json();
-                if (res.ok && (out.success === true || out.success === "true")) {
+                const out = await res.json().catch(() => ({}));
+                if (res.ok && out.ok === true) {
                     showStatus("Thank you! Your estimate request has been sent. We'll be in touch to schedule your on-site estimate.", true);
                     form.reset();
                 } else {
-                    showStatus("We couldn't send that automatically. Please call (740) 453-3063 or email neffpaving@gmail.com.", false);
+                    showSendFailure(subject, data);
                 }
             } catch (err) {
-                showStatus("Network error. Please call (740) 453-3063 or email neffpaving@gmail.com.", false);
+                showSendFailure(subject, data);
             } finally {
                 btn.disabled = false;
                 btn.textContent = original;
