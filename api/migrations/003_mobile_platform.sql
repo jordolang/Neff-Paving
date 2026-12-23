@@ -349,6 +349,8 @@ CREATE TABLE IF NOT EXISTS threads (
 );
 -- 'app' for threads started in the app, 'website' for ones created from a website form.
 ALTER TABLE threads ADD COLUMN IF NOT EXISTS source VARCHAR(20) NOT NULL DEFAULT 'app';
+-- One-to-one team conversations: messaging the same person again reuses the thread.
+ALTER TABLE threads ADD COLUMN IF NOT EXISTS is_direct BOOLEAN NOT NULL DEFAULT false;
 CREATE TABLE IF NOT EXISTS thread_participants (
     thread_id INTEGER NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

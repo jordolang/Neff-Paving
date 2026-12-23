@@ -175,5 +175,33 @@ struct MessageThread: Codable, Hashable, Identifiable {
     /// "website" when the thread came from a neffpaving.com form; "app" otherwise.
     var source: String?
 
+    /// "website", "customers" or "team" (staff only); nil from older servers.
+    var category: String?
+    /// One-to-one conversation between two people.
+    var isDirect: Bool?
+
     var isFromWebsite: Bool { source == "website" }
+
+    /// Direct messages are titled by the other person; everything else by its subject.
+    func title(for myId: Int?) -> String {
+        guard isDirect == true, let others = participants?.filter({ $0.id != myId }), !others.isEmpty else { return subject }
+        return others.map(\.name).joined(separator: ", ")
+    }
+}
+
+/// A signed-up team member from `GET /directory`.
+struct TeamMember: Codable, Hashable, Identifiable {
+    let id: Int
+    var name: String
+    var role: String?
+    var roleName: String?
+    var phone: String?
+    var email: String?
+    var avatarUrl: URL?
+    var lastSeenAt: Date?
+
+    var initials: String {
+        let parts = name.split(separator: " ").prefix(2)
+        return parts.compactMap { $0.first.map(String.init) }.joined().uppercased()
+    }
 }

@@ -308,7 +308,34 @@ r.get('/contacts', C.requirePerm('contacts.view'), wrap(async (req, res) => {
   list(res, rows.map((u) => ({ id: u.id, name: S.fullName(u.first_name, u.last_name), role: u.role, phone: u.phone || '', email: u.email })));
 }));
 
+/**
+ * People who have actually signed up for the app (a password, Google sign-in, or a past
+ * sign-in), so staff can start a conversation with any of them. Imported employees who
+ * have only a placeholder address and never signed in are left out. Staff only.
+ */
+const SIGNED_UP = `(u.password_hash IS NOT NULL OR u.google_sub IS NOT NULL OR u.last_login_at IS NOT NULL)
+  AND u.email NOT ILIKE '%.invalid'`;
+
+r.get('/directory', C.requirePerm('contacts.view'), wrap(async (req, res) => {
+  const rows = await q(
+    `SELECT u.id, u.first_name, u.last_name, u.phone, u.email, u.avatar_url, u.last_login_at, m.role, r.name AS role_name, r.rank
+     FROM app.memberships m JOIN app.users u ON u.id = m.user_id JOIN app.roles r ON r.key = m.role
+     WHERE m.company_id = $1 AND r.is_internal AND u.is_active AND m.closed_at IS NULL AND u.id <> $2 AND ${SIGNED_UP}
+     ORDER BY r.rank DESC, lower(u.first_name), lower(u.last_name)`, [req.company.id, req.auth.user.id],
+  );
+  list(res, rows.map((u) => ({
+    id: u.id, name: S.fullName(u.first_name, u.last_name) || u.email, role: u.role, roleName: u.role_name,
+    phone: u.phone || '', email: u.email, avatarUrl: S.absUrl(req.base, u.avatar_url), lastSeenAt: S.iso(u.last_login_at),
+  })));
+}));
+
 // ── Messaging ────────────────────────────────────────────────────────────
+/** website: came from a neffpaving.com form; customers: a customer is on it; team: staff only. */
+function threadCategory(t, participants) {
+  if ((t.source || 'app') !== 'app') return 'website';
+  return participants.some((p) => !p.is_internal) ? 'customers' : 'team';
+}
+
 r.get('/threads', C.requirePerm('messages.send'), wrap(async (req, res) => {
   const rows = await q(
     `SELECT t.*, tp.last_read_at,
@@ -319,9 +346,10 @@ r.get('/threads', C.requirePerm('messages.send'), wrap(async (req, res) => {
   );
   const ids = rows.map((t) => t.id);
   const parts = ids.length ? await q(
-    `SELECT tp.thread_id, u.id, u.first_name, u.last_name, m.role FROM app.thread_participants tp
-     JOIN app.users u ON u.id = tp.user_id
-     LEFT JOIN app.memberships m ON m.user_id = u.id AND m.company_id = $2 WHERE tp.thread_id = ANY($1)`, [ids, req.company.id],
+    `SELECT tp.thread_id, u.id, u.first_name, u.last_name, m.role, COALESCE(ro.is_internal, false) AS is_internal
+     FROM app.thread_participants tp JOIN app.users u ON u.id = tp.user_id
+     LEFT JOIN app.memberships m ON m.user_id = u.id AND m.company_id = $2
+     LEFT JOIN app.roles ro ON ro.key = m.role WHERE tp.thread_id = ANY($1)`, [ids, req.company.id],
   ) : [];
   const last = ids.length ? await q(
     `SELECT DISTINCT ON (m.thread_id) m.*, TRIM(u.first_name || ' ' || u.last_name) AS sender_name
@@ -330,27 +358,47 @@ r.get('/threads', C.requirePerm('messages.send'), wrap(async (req, res) => {
   ) : [];
   list(res, rows.map((t) => {
     const lm = last.find((m) => m.thread_id === t.id);
+    const tp = parts.filter((p) => p.thread_id === t.id);
     return {
       id: t.id, subject: t.subject, jobId: t.job_id, source: t.source || 'app',
-      participants: parts.filter((p) => p.thread_id === t.id).map((p) => ({ id: p.id, name: S.fullName(p.first_name, p.last_name), role: p.role })),
+      category: threadCategory(t, tp), isDirect: !!t.is_direct,
+      participants: tp.map((p) => ({ id: p.id, name: S.fullName(p.first_name, p.last_name), role: p.role })),
       lastMessage: lm ? S.message(lm) : null, unreadCount: t.unread, updatedAt: S.iso(t.updated_at),
     };
   }));
 }));
 
+/**
+ * Start a conversation.
+ *  - toUserIds / toUserId: specific people. Customers may only message staff; staff can
+ *    message anyone in the company. One person with no subject or job is a direct message:
+ *    the existing one-to-one conversation with that person is reused.
+ *  - otherwise toRole: 'office_staff' (default for customers) or 'admin' (the owners).
+ */
 r.post('/threads', C.requirePerm('messages.send'), wrap(async (req, res) => {
   const b = req.body;
-  required(b, ['subject', 'body']);
+  const me = req.auth.user.id;
+  const myName = S.fullName(req.auth.user.first_name, req.auth.user.last_name);
+  required(b, ['body']);
+  if (!String(b.body).trim()) throw badRequest('body is required');
+  const ids = [...new Set([...(Array.isArray(b.toUserIds) ? b.toUserIds : []), ...(b.toUserId ? [b.toUserId] : [])]
+    .map((v) => intParam(v, 'toUserIds')))].filter((id) => id !== me);
   let recipients = [];
-  if (b.toUserId) {
-    const target = await one(
-      `SELECT m.user_id, r.is_internal FROM app.memberships m JOIN app.roles r ON r.key = m.role
-       WHERE m.company_id = $1 AND m.user_id = $2`, [req.company.id, intParam(b.toUserId, 'toUserId')],
+  let names = [];
+  if (ids.length) {
+    if (ids.length > 50) throw badRequest('A conversation can include at most 50 people');
+    const targets = await q(
+      `SELECT m.user_id, r.is_internal, u.first_name, u.last_name FROM app.memberships m
+       JOIN app.roles r ON r.key = m.role JOIN app.users u ON u.id = m.user_id
+       WHERE m.company_id = $1 AND m.user_id = ANY($2) AND u.is_active AND m.closed_at IS NULL`, [req.company.id, ids],
     );
-    // Customers may only message staff; staff can message anyone in the company.
-    if (!target || (!req.auth.isInternal && !target.is_internal)) throw notFound('Recipient not found');
-    recipients = [target.user_id];
+    if (targets.length !== ids.length || (!req.auth.isInternal && targets.some((t) => !t.is_internal))) {
+      throw notFound('Recipient not found');
+    }
+    recipients = ids;
+    names = ids.map((id) => targets.find((t) => t.user_id === id)).map((t) => S.fullName(t.first_name, t.last_name));
   } else {
+    required(b, ['subject']);
     const role = b.toRole || (req.auth.isInternal ? 'admin' : 'office_staff');
     H.oneOf(role, ['admin', 'office_staff'], 'toRole');
     recipients = await svc.usersWithRoles(req.company.id, role === 'admin' ? ['super_admin', 'admin'] : ['office_staff', 'admin', 'super_admin']);
@@ -360,19 +408,44 @@ r.post('/threads', C.requirePerm('messages.send'), wrap(async (req, res) => {
     const j = req.auth.isInternal ? await svc.loadInternalJob(req, intParam(b.jobId, 'jobId')) : await svc.loadCustomerJob(req, intParam(b.jobId, 'jobId'));
     jobId = j.id;
   }
-  const threadId = await H.tx(async (c) => {
-    const t = await one('INSERT INTO app.threads (company_id, subject, job_id, created_by) VALUES ($1,$2,$3,$4) RETURNING id',
-      [req.company.id, String(b.subject).slice(0, 200), jobId, req.auth.user.id], c);
+  const typedSubject = String(b.subject || '').trim().slice(0, 200);
+  const direct = recipients.length === 1 && ids.length === 1 && !typedSubject && !jobId;
+  const subject = typedSubject || [myName, ...names].filter(Boolean).join(', ').slice(0, 200) || 'Conversation';
+
+  const out = await H.tx(async (c) => {
+    if (direct) {
+      // Serialize concurrent "message X" taps so two threads are never created for one pair.
+      await q('SELECT pg_advisory_xact_lock($1, $2)', [Math.min(me, recipients[0]), Math.max(me, recipients[0])], c);
+      const existing = await one(
+        `SELECT t.id, t.subject FROM app.threads t
+         WHERE t.company_id = $1 AND t.is_direct
+           AND EXISTS (SELECT 1 FROM app.thread_participants p WHERE p.thread_id = t.id AND p.user_id = $2)
+           AND EXISTS (SELECT 1 FROM app.thread_participants p WHERE p.thread_id = t.id AND p.user_id = $3)
+           AND (SELECT COUNT(*) FROM app.thread_participants p WHERE p.thread_id = t.id) = 2
+         ORDER BY t.id LIMIT 1`, [req.company.id, me, recipients[0]], c,
+      );
+      if (existing) {
+        await q('INSERT INTO app.messages (thread_id, sender_id, body) VALUES ($1,$2,$3)', [existing.id, me, b.body], c);
+        await q('UPDATE app.threads SET updated_at = now() WHERE id = $1', [existing.id], c);
+        await q('UPDATE app.thread_participants SET last_read_at = now() WHERE thread_id = $1 AND user_id = $2', [existing.id, me], c);
+        return { id: existing.id, subject: existing.subject, reused: true };
+      }
+    }
+    const t = await one('INSERT INTO app.threads (company_id, subject, job_id, created_by, is_direct) VALUES ($1,$2,$3,$4,$5) RETURNING id',
+      [req.company.id, subject, jobId, me, direct], c);
     await q(`INSERT INTO app.thread_participants (thread_id, user_id, last_read_at)
              SELECT $1, uid, CASE WHEN uid = $3 THEN now() END FROM unnest($2::int[]) uid ON CONFLICT DO NOTHING`,
-    [t.id, [...new Set([req.auth.user.id, ...recipients])], req.auth.user.id], c);
-    await q('INSERT INTO app.messages (thread_id, sender_id, body) VALUES ($1,$2,$3)', [t.id, req.auth.user.id, b.body], c);
-    return t.id;
+    [t.id, [...new Set([me, ...recipients])], me], c);
+    await q('INSERT INTO app.messages (thread_id, sender_id, body) VALUES ($1,$2,$3)', [t.id, me, b.body], c);
+    return { id: t.id, subject, reused: false };
   });
-  await svc.notify(req.company.id, recipients.filter((id) => id !== req.auth.user.id), {
-    type: 'message', title: `Message from ${S.fullName(req.auth.user.first_name, req.auth.user.last_name)}`, body: b.subject, data: { threadId },
+  await svc.notify(req.company.id, recipients.filter((id) => id !== me), {
+    type: 'message',
+    title: direct || out.reused ? myName : `Message from ${myName}`,
+    body: direct || out.reused ? String(b.body).slice(0, 140) : subject,
+    data: { threadId: out.id },
   });
-  ok(res, { id: threadId, subject: b.subject, jobId }, 201);
+  ok(res, { id: out.id, subject: out.subject, jobId, isDirect: direct, source: 'app' }, out.reused ? 200 : 201);
 }));
 
 async function participant(req) {

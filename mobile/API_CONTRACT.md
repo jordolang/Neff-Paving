@@ -230,8 +230,8 @@ admins via `PUT /admin/roles/:key`.
 ### Messages & notifications (everyone)
 | Method | Path | Notes |
 | --- | --- | --- |
-| GET | `/threads` | `[Thread]` |
-| POST | `/threads` | `{ subject, body, jobId?, toRole?: "admin"\|"office_staff", toUserId? }` → Thread. Customers default to office; employees can address `admin` ("communicate with owners"). |
+| GET | `/threads` | `[Thread]`. Each thread has `category`: `"website"` (from a neffpaving.com form), `"customers"` (a customer is on it) or `"team"` (staff only), and `isDirect` for one-to-one conversations. |
+| POST | `/threads` | `{ subject?, body, jobId?, toRole?: "admin"\|"office_staff", toUserIds?: [id], toUserId? }` → Thread. With `toUserIds`/`toUserId`, messages those people (customers may only address staff); `subject` is then optional. One person with no subject or job is a direct message: the existing one-to-one thread is reused (200 instead of 201). Without recipients, `subject` is required: customers default to office; employees can address `admin` ("communicate with owners"). |
 | GET | `/threads/:id/messages` | `[Message]` |
 | POST | `/threads/:id/messages` | `{ body }` |
 | GET | `/notifications` | `[Notification]` |
@@ -269,6 +269,7 @@ customer has never signed in, staff replies on the thread are also emailed to th
 | GET/PUT | `/tax-prefs` | `taxprefs.edit` |
 | GET | `/raise-requests` · POST `/raise-requests` `{ kind, requestedRate?, requestedPosition?, justification }` | `raise.request` |
 | GET | `/contacts` | `contacts.view` → internal directory `[{ id, name, role, phone, email }]` |
+| GET | `/directory` | `contacts.view` → team members who have signed up for the app (password, Google, or a past sign-in; never-signed-in imports with `.invalid` placeholder emails are left out), excluding the caller: `[{ id, name, role, roleName, phone, email, avatarUrl, lastSeenAt }]`. Used to start team conversations. |
 
 ### Field work (crew leads, estimators, office, admins)
 | Method | Path | Perm |

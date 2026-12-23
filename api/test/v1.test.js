@@ -364,6 +364,54 @@ test('messaging: customer → office, employee → owners', async () => {
   assert.equal(emp.status, 201);
 });
 
+test('team directory lists signed-up staff; team members message each other', async () => {
+  // An imported employee with a placeholder address who never signed up stays out of the directory.
+  const ghost = await pool.query("INSERT INTO app.users (email, first_name, last_name) VALUES ('gus.ghost@staff.neffpaving.invalid', 'Gus', 'Ghost') RETURNING id");
+  await pool.query("INSERT INTO app.memberships (user_id, company_id, role) SELECT $1, id, 'employee' FROM app.companies WHERE key = 'neff'", [ghost.rows[0].id]);
+
+  const dir = await neff.get('/directory', S.workerToken);
+  assert.equal(dir.status, 200, JSON.stringify(dir.body));
+  const dirIds = dir.body.data.map((p) => p.id);
+  assert.ok(dirIds.includes(S.lead.user.id), 'signed-up crew lead is listed');
+  assert.ok(dirIds.includes(S.clint.user.id), 'admin is listed');
+  assert.ok(!dirIds.includes(S.worker.user.id), 'you are not listed to yourself');
+  assert.ok(!dirIds.includes(ghost.rows[0].id), 'never-signed-up imports are left out');
+  assert.ok(!dirIds.includes(S.customer.user.id), 'customers are not in the team directory');
+  assert.equal(dir.body.data.find((p) => p.id === S.lead.user.id).roleName, 'Crew Lead');
+  assert.equal((await neff.get('/directory', S.customer.accessToken)).status, 403, 'customers cannot browse staff');
+
+  // Direct message: no subject needed, and messaging the same person again reuses the thread.
+  const dm = await neff.post('/threads', S.workerToken).send({ toUserIds: [S.lead.user.id], body: 'Running 10 min late' });
+  assert.equal(dm.status, 201, JSON.stringify(dm.body));
+  assert.equal(dm.body.data.isDirect, true);
+  const again = await neff.post('/threads', S.leadToken).send({ toUserId: S.worker.user.id, body: 'No problem' });
+  assert.equal(again.status, 200);
+  assert.equal(again.body.data.id, dm.body.data.id, 'reply from the other side lands in the same conversation');
+  const leadThreads = (await neff.get('/threads', S.leadToken)).body.data;
+  const t = leadThreads.find((x) => x.id === dm.body.data.id);
+  assert.equal(t.category, 'team');
+  assert.equal(t.isDirect, true);
+  assert.equal(t.unreadCount, 0, 'replying marks the conversation read');
+  const workerSide = (await neff.get('/threads', S.workerToken)).body.data.find((x) => x.id === dm.body.data.id);
+  assert.equal(workerSide.unreadCount, 1);
+  const msgs = await neff.get(`/threads/${dm.body.data.id}/messages`, S.workerToken);
+  assert.deepEqual(msgs.body.data.map((m) => m.body), ['Running 10 min late', 'No problem']);
+  assert.equal((await neff.get(`/threads/${dm.body.data.id}/messages`, S.estimatorToken)).status, 404, 'outsiders cannot read a DM');
+
+  // Group conversation with a subject.
+  const grp = await neff.post('/threads', S.workerToken).send({ toUserIds: [S.lead.user.id, S.estimator.user.id], subject: 'Main St job', body: 'Who has the roller?' });
+  assert.equal(grp.status, 201);
+  assert.equal(grp.body.data.isDirect, false);
+  const estThreads = (await neff.get('/threads', S.estimatorToken)).body.data;
+  assert.equal(estThreads.find((x) => x.id === grp.body.data.id).participants.length, 3);
+
+  // Customers still can't message a customer, and staff threads with customers are filed under customers.
+  assert.equal((await neff.post('/threads', S.customer.accessToken).send({ toUserIds: [S.customer.user.id + 999], body: 'hi' })).status, 404);
+  const adminThreads = (await neff.get('/threads', S.admin)).body.data;
+  assert.ok(adminThreads.filter((x) => x.subject === 'Question').every((x) => x.category === 'customers'));
+  assert.equal((await neff.post('/threads', S.workerToken).send({ toUserIds: [ghost.rows[0].id + 10000], body: 'x' })).status, 404);
+});
+
 test('website forms land in Messages; staff replies are emailed to the visitor', async () => {
   const form = { form: 'contact', name: 'Wendy Web', email: 'Wendy@Example.test', phone: '740-555-0199', message: 'Can you reseal my lot?' };
   delete process.env.WEBSITE_FORM_SECRET;
