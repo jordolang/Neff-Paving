@@ -47,18 +47,27 @@ class ReviewsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final api = ref.read(apiProvider);
-    return AsyncList<Review>(
-      load: () => api.listOf('/reviews', Review.fromJson),
-      empty: 'No reviews yet.',
-      emptyIcon: Icons.star_outline,
-      header: FutureBuilder<dynamic>(
-        future: api.get('/reviews/summary'),
-        builder: (context, snap) {
-          final g = snap.hasData ? GoogleListing.maybe(asMap(snap.data)['google']) : null;
-          return g == null ? const SizedBox.shrink() : GoogleListingCard(listing: g);
-        },
-      ),
-      itemBuilder: (context, r, _) => ReviewTile(review: r),
+    // Reviews and the Google rating card load together, so pull-to-refresh updates both.
+    Future<(List<Review>, GoogleListing?)> load() async {
+      final summary = api.get('/reviews/summary').then<Object?>((v) => v).catchError((Object _) => null);
+      final reviews = await api.listOf('/reviews', Review.fromJson);
+      return (reviews, GoogleListing.maybe(asMap(await summary)['google']));
+    }
+
+    return AsyncView<(List<Review>, GoogleListing?)>(
+      load: load,
+      builder: (context, data, _) {
+        final (reviews, google) = data;
+        return ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.only(bottom: 96, top: 4),
+          children: [
+            if (google != null) GoogleListingCard(listing: google),
+            if (reviews.isEmpty && google == null) const EmptyState(message: 'No reviews yet.', icon: Icons.star_outline),
+            for (final r in reviews) ReviewTile(review: r),
+          ],
+        );
+      },
     );
   }
 }
