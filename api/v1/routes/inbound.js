@@ -1,0 +1,145 @@
+'use strict';
+
+/**
+ * /inbound — server-to-server hooks from the company website.
+ *
+ * POST /inbound/website-form turns a neffpaving.com contact or estimate form submission
+ * into a conversation in the app's Messages (and, for estimates, an estimate request), so
+ * the office can answer from the app. The website's /api/send-form calls it after emailing
+ * the office. It is authenticated by a shared secret (WEBSITE_FORM_SECRET, sent as
+ * X-Inbound-Secret) and answers 404 when that secret is not configured.
+ */
+
+const crypto = require('crypto');
+const express = require('express');
+const H = require('../http');
+const S = require('../serialize');
+const C = require('../context');
+const svc = require('../services');
+
+const { wrap, ok, q, one, badRequest, ApiError } = H;
+const r = express.Router();
+
+const MAX_LEN = 5000;
+const clean = (v, max = MAX_LEN) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim().slice(0, max) : '');
+
+/** Linear-time email shape check (no backtracking regex on outside input). */
+function isEmail(v) {
+  if (typeof v !== 'string' || v.length > 254 || /\s/.test(v)) return false;
+  const parts = v.split('@');
+  if (parts.length !== 2 || !parts[0]) return false;
+  const dot = parts[1].lastIndexOf('.');
+  return dot > 0 && dot < parts[1].length - 1;
+}
+
+function checkSecret(req) {
+  const secret = process.env.WEBSITE_FORM_SECRET || '';
+  if (!secret) throw new ApiError(404, 'not_found', 'Not found');
+  const given = String(req.get('X-Inbound-Secret') || '');
+  const a = crypto.createHash('sha256').update(given).digest();
+  const b = crypto.createHash('sha256').update(secret).digest();
+  if (!given || !crypto.timingSafeEqual(a, b)) throw new ApiError(401, 'unauthorized', 'Invalid secret');
+}
+
+function splitName(name) {
+  const parts = name.split(/\s+/).filter(Boolean);
+  if (!parts.length) return ['', ''];
+  return [parts[0].slice(0, 100), parts.slice(1).join(' ').slice(0, 100)];
+}
+
+/** Find the customer by email, or create a passwordless account they can claim later. */
+async function customerFor(company, { email, name, phone }, client) {
+  let user = await one('SELECT * FROM app.users WHERE lower(email) = lower($1)', [email], client);
+  if (!user) {
+    const [first, last] = splitName(name);
+    user = await one(
+      `INSERT INTO app.users (email, first_name, last_name, phone) VALUES ($1, $2, $3, $4)
+       ON CONFLICT ((lower(email))) DO UPDATE SET email = app.users.email RETURNING *`,
+      [email.toLowerCase(), first, last, phone || null], client,
+    );
+  } else if (!user.phone && phone) {
+    user = await one('UPDATE app.users SET phone = $1 WHERE id = $2 RETURNING *', [phone, user.id], client);
+  }
+  await q(
+    `INSERT INTO app.memberships (user_id, company_id, role) VALUES ($1, $2, 'customer')
+     ON CONFLICT (user_id, company_id) DO NOTHING`, [user.id, company.id], client,
+  );
+  return user;
+}
+
+const FORM_KINDS = {
+  contact: { subject: 'Website contact form', staffRoles: ['super_admin', 'admin', 'office_staff'] },
+  estimate: { subject: 'Website estimate request', staffRoles: ['super_admin', 'admin', 'office_staff', 'estimator'] },
+};
+
+function messageBody(kind, b) {
+  const lines = [];
+  const main = clean(kind === 'estimate' ? b.notes : b.message);
+  if (main) lines.push(main, '');
+  const facts = [
+    ['Phone', clean(b.phone, 32)],
+    ['Email', clean(b.email, 254)],
+    ['Project type', clean(b.project_type, 100)],
+    ['Address', clean(b.address, 300)],
+    ['Measured area', clean(b.area_sqft, 20) && `${clean(b.area_sqft, 20)} sq ft`],
+  ].filter(([, v]) => v);
+  lines.push(...facts.map(([k, v]) => `${k}: ${v}`));
+  lines.push('', `Sent from the ${kind === 'estimate' ? 'estimate form' : 'contact form'} on the website.`);
+  return lines.join('\n').trim();
+}
+
+r.post('/website-form', wrap(async (req, res) => {
+  checkSecret(req);
+  const b = req.body || {};
+  const kind = FORM_KINDS[b.form] ? b.form : null;
+  if (!kind) throw badRequest('form must be contact or estimate');
+  const email = clean(b.email, 254).toLowerCase();
+  const name = clean(b.name, 120);
+  if (!isEmail(email)) throw badRequest('A valid email is required');
+  if (!name) throw badRequest('A name is required');
+  const phone = clean(b.phone, 32);
+  const company = req.company;
+  const staff = await svc.usersWithRoles(company.id, FORM_KINDS[kind].staffRoles);
+
+  const out = await H.tx(async (c) => {
+    const user = await customerFor(company, { email, name, phone }, c);
+    let estimateId = null;
+    if (kind === 'estimate') {
+      const sq = Number(clean(b.area_sqft, 20));
+      const est = await one(
+        `INSERT INTO app.estimates (company_id, customer_id, service_type, description, service_address, square_feet, notes)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+        [company.id, user.id, clean(b.project_type, 100) || 'Estimate request', clean(b.notes),
+          S.address({ line1: clean(b.address, 200) }), Number.isFinite(sq) && sq > 0 ? sq.toFixed(2) : null,
+          'Requested on the website estimate form'], c,
+      );
+      estimateId = est.id;
+    }
+    const subject = `${FORM_KINDS[kind].subject}: ${name}`.slice(0, 200);
+    const t = await one(
+      `INSERT INTO app.threads (company_id, subject, created_by, source) VALUES ($1, $2, $3, 'website') RETURNING id`,
+      [company.id, subject, user.id], c,
+    );
+    await q(
+      `INSERT INTO app.thread_participants (thread_id, user_id, last_read_at)
+       SELECT $1, uid, CASE WHEN uid = $3 THEN now() END FROM unnest($2::int[]) uid ON CONFLICT DO NOTHING`,
+      [t.id, [...new Set([user.id, ...staff])], user.id], c,
+    );
+    await q('INSERT INTO app.messages (thread_id, sender_id, body) VALUES ($1, $2, $3)', [t.id, user.id, messageBody(kind, b)], c);
+    return { userId: user.id, threadId: t.id, estimateId, subject };
+  });
+
+  const recipients = staff.filter((id) => id !== out.userId);
+  await svc.notify(company.id, recipients, {
+    type: 'message', title: `Website: ${name}`, body: out.subject, data: { threadId: out.threadId },
+  });
+  if (out.estimateId) {
+    await svc.notify(company.id, recipients, {
+      type: 'estimate', title: 'New estimate request', body: `${name} (website)`, data: { estimateId: out.estimateId },
+    });
+  }
+  await svc.audit(req, 'inbound.website_form', 'thread', out.threadId, { form: kind, estimateId: out.estimateId });
+  ok(res, { threadId: out.threadId, estimateId: out.estimateId, customerId: out.userId }, 201);
+}));
+
+module.exports = { router: r, messageBody };
