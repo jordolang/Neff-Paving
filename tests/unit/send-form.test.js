@@ -165,3 +165,63 @@ describe('/api/send-form', () => {
     expect(sentPayload().attachments).toBeUndefined()
   })
 })
+
+describe('/api/send-form → app Messages', () => {
+  beforeEach(() => {
+    process.env.RESEND_API_KEY = 're_test_key'
+    process.env.MOBILE_API_URL = 'https://api.example.test/api/v1/'
+    process.env.WEBSITE_FORM_SECRET = 'shh'
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ id: 'email_123' }),
+      text: async () => ''
+    }))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    delete process.env.RESEND_API_KEY
+    delete process.env.MOBILE_API_URL
+    delete process.env.WEBSITE_FORM_SECRET
+  })
+
+  it('copies a contact form into the app with the shared secret', async () => {
+    const res = mockRes()
+    await handler(post({ form: 'contact', name: 'Pat', email: 'p@example.com', message: 'Hi', _gotcha: '' }), res)
+    expect(res.statusCode).toBe(200)
+    expect(res.body.app).toBe(true)
+    const [url, init] = global.fetch.mock.calls[1]
+    expect(url).toBe('https://api.example.test/api/v1/inbound/website-form')
+    expect(init.headers['X-Inbound-Secret']).toBe('shh')
+    expect(init.headers['X-Company']).toBe('neff')
+    const sent = JSON.parse(init.body)
+    expect(sent).toEqual({ form: 'contact', name: 'Pat', email: 'p@example.com', message: 'Hi' })
+  })
+
+  it('does not copy careers applications into the app', async () => {
+    const res = mockRes()
+    await handler(post({ form: 'careers', name: 'Pat', email: 'p@example.com' }), res)
+    expect(res.statusCode).toBe(200)
+    expect(global.fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('still succeeds when email fails but the app got the message', async () => {
+    global.fetch
+      .mockResolvedValueOnce({ ok: false, status: 422, text: async () => 'nope' })
+      .mockResolvedValueOnce({ ok: true, text: async () => '' })
+    const res = mockRes()
+    await handler(post({ form: 'contact', name: 'Pat', email: 'p@example.com' }), res)
+    expect(res.statusCode).toBe(200)
+    expect(res.body.ok).toBe(true)
+  })
+
+  it('fails only when neither the email nor the app received it', async () => {
+    global.fetch.mockResolvedValue({ ok: false, status: 500, text: async () => 'down' })
+    const res = mockRes()
+    await handler(post({ form: 'contact', name: 'Pat', email: 'p@example.com' }), res)
+    expect(res.statusCode).toBe(502)
+    expect(res.body.ok).toBe(false)
+  })
+})
