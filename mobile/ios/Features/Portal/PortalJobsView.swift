@@ -166,12 +166,48 @@ struct ReviewsView: View {
     @EnvironmentObject private var session: Session
 
     var body: some View {
-        LoadableView(load: { try await session.api.get("/reviews") as [Review] }) { reviews in
-            ListOrEmpty(items: reviews, emptyTitle: "No reviews yet", emptySymbol: "star") { review in
-                ReviewRow(review: review)
+        LoadableView(load: {
+            async let reviews: [Review] = session.api.get("/reviews")
+            // The Google rating card is extra: the tab still loads if the summary fails.
+            let summary: ReviewSummary? = try? await session.api.get("/reviews/summary")
+            return ReviewsPage(reviews: try await reviews, google: summary?.google)
+        }) { page in
+            if page.reviews.isEmpty && page.google == nil {
+                ListOrEmpty(items: page.reviews, emptyTitle: "No reviews yet", emptySymbol: "star") { ReviewRow(review: $0) }
+            } else {
+                List {
+                    if let google = page.google { GoogleListingCard(listing: google) }
+                    ForEach(page.reviews) { ReviewRow(review: $0) }
+                }
             }
         }
         .navigationTitle("Reviews")
+    }
+}
+
+private struct ReviewsPage {
+    var reviews: [Review]
+    var google: ReviewSummary.Google?
+}
+
+/// Overall Google rating with links to read every review and to write one.
+struct GoogleListingCard: View {
+    let listing: ReviewSummary.Google
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                Text(listing.rating.map { String(format: "%.1f", $0) } ?? "–").font(.largeTitle.bold())
+                VStack(alignment: .leading, spacing: 2) {
+                    StarRating(rating: .constant(Int((listing.rating ?? 0).rounded())), editable: false).font(.caption)
+                    Text("\(listing.reviewCount ?? 0) reviews on Google").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            HStack {
+                if let url = listing.mapsUrl { Link("See all on Google", destination: url).buttonStyle(.bordered) }
+                if let url = listing.writeReviewUrl { Link("Write a review", destination: url).buttonStyle(.borderedProminent) }
+            }
+        }
+        .padding(.vertical, 4)
     }
 }
 
@@ -182,10 +218,21 @@ struct ReviewRow: View {
             HStack {
                 StarRating(rating: .constant(review.rating), editable: false).font(.caption)
                 Spacer()
-                if let date = review.createdAt { Text(date.shortDate).font(.caption).foregroundStyle(.secondary) }
+                if let ago = review.relativeTime {
+                    Text(ago).font(.caption).foregroundStyle(.secondary)
+                } else if let date = review.createdAt {
+                    Text(date.shortDate).font(.caption).foregroundStyle(.secondary)
+                }
             }
             if let comment = review.comment?.nilIfBlank { Text(comment) }
-            if let name = review.customer?.name { Text("— \(name)").font(.caption).foregroundStyle(.secondary) }
+            if let name = review.displayName {
+                HStack(spacing: 4) {
+                    Text("— \(name)")
+                    if review.isGoogle { Text("· Google") }
+                    if let url = review.reviewUrl { Spacer(); Link("View", destination: url) }
+                }
+                .font(.caption).foregroundStyle(.secondary)
+            }
             if let response = review.response?.nilIfBlank {
                 Text("Response: \(response)").font(.callout).padding(8)
                     .background(Theme.current.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))

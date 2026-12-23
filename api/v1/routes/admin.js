@@ -10,6 +10,7 @@ const svc = require('../services');
 const P = require('../permissions');
 const { INV_SELECT } = require('./portal');
 const { SCHED_SELECT, CREW_SELECT, TIMEOFF_SELECT, RAISE_SELECT, crewsWithMembers } = require('./workforce');
+const googleReviews = require('../google-reviews');
 
 const { wrap, ok, list, q, one, required, badRequest, notFound, conflict, forbidden, intParam } = H;
 const r = express.Router();
@@ -640,6 +641,39 @@ r.get('/reviews', need('reviews.manage'), wrap(async (req, res) => {
      WHERE j.company_id = $1 ORDER BY r.created_at DESC`, [req.company.id],
   );
   list(res, rows.map((x) => ({ ...S.review(x), jobTitle: x.job_title })));
+}));
+// Google Business Profile listing whose reviews the apps show (Places API).
+r.get('/reviews/google', need('reviews.manage'), wrap(async (req, res) => {
+  ok(res, {
+    configured: googleReviews.enabled(),
+    placeId: (await one('SELECT google_place_id FROM app.companies WHERE id = $1', [req.company.id])).google_place_id || null,
+    listing: googleReviews.summary(await googleReviews.forCompany(req.company)),
+  });
+}));
+/** Body: { placeId } to link a listing, {} to find it by the company's name, { placeId: null, clear: true } to unlink. */
+r.put('/reviews/google', need('reviews.manage'), wrap(async (req, res) => {
+  if (req.body.clear === true) {
+    // '' (not NULL) marks it unlinked on purpose, so it isn't linked again automatically.
+    await q("UPDATE app.companies SET google_place_id = '' WHERE id = $1", [req.company.id]);
+    C.invalidateCompanies();
+    await svc.audit(req, 'reviews.google_unlink', 'company', req.company.id, {});
+    return ok(res, { configured: googleReviews.enabled(), placeId: null, listing: null });
+  }
+  if (!googleReviews.enabled()) throw new H.ApiError(503, 'unavailable', 'Google reviews need GOOGLE_PLACES_API_KEY on the server');
+  const placeId = req.body.placeId == null ? null : String(req.body.placeId).trim();
+  if (placeId !== null && !/^[A-Za-z0-9_-]{10,255}$/.test(placeId)) throw badRequest('placeId is not a Google place ID');
+  let listing;
+  try {
+    listing = await googleReviews.connect(req.company, placeId);
+  } catch (err) {
+    if (err.status === 400 || err.status === 404) throw badRequest('Google has no listing with that place ID');
+    console.error(`[google-reviews] link ${req.company.key}: ${err.message}`);
+    throw new H.ApiError(502, 'upstream_error', 'Could not reach Google');
+  }
+  if (!listing) throw notFound(`No Google listing named "${req.company.name}" was found; pass its placeId`);
+  C.invalidateCompanies();
+  await svc.audit(req, 'reviews.google_link', 'company', req.company.id, { placeId: listing.placeId });
+  ok(res, { configured: true, placeId: listing.placeId, listing: googleReviews.summary(listing) });
 }));
 r.put('/reviews/:id', need('reviews.manage'), wrap(async (req, res) => {
   const cur = await one('SELECT r.* FROM app.reviews r JOIN app.jobs j ON j.id = r.job_id WHERE r.id = $1 AND j.company_id = $2', [intParam(req.params.id), req.company.id]);

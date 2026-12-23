@@ -9,6 +9,7 @@ const H = require('../http');
 const S = require('../serialize');
 const C = require('../context');
 const svc = require('../services');
+const googleReviews = require('../google-reviews');
 
 const { wrap, ok, list, q, one, required, badRequest, ApiError } = H;
 const REFRESH_DAYS = 30;
@@ -240,7 +241,21 @@ pub.get('/reviews', C.authenticate, wrap(async (req, res) => {
      WHERE j.company_id = $1 AND r.is_published ORDER BY r.created_at DESC LIMIT 200`,
     [req.company.id],
   );
-  list(res, rows.map(S.review));
+  // App reviews plus the newest reviews on the company's Google Business Profile.
+  const google = await googleReviews.forCompany(req.company);
+  const all = rows.map(S.review).concat(google ? google.reviews : []);
+  all.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  list(res, all);
+}));
+
+pub.get('/reviews/summary', C.authenticate, wrap(async (req, res) => {
+  const app = await one(
+    `SELECT count(*)::int AS count, round(avg(r.rating), 1)::float AS rating
+     FROM app.reviews r JOIN app.jobs j ON j.id = r.job_id WHERE j.company_id = $1 AND r.is_published`,
+    [req.company.id],
+  );
+  const google = await googleReviews.forCompany(req.company);
+  ok(res, { app: { rating: app.count ? app.rating : null, reviewCount: app.count }, google: googleReviews.summary(google) });
 }));
 
 // ── /notifications ───────────────────────────────────────────────────────

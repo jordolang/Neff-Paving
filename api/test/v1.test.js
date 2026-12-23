@@ -541,3 +541,117 @@ test('bootstrap survives instances racing to create the super admin', async () =
   assert.equal(new Set(ids).size, 1);
   await Promise.all([init(), init()]); // concurrent cold starts: migration + bootstrap together
 });
+
+test('reviews tab shows Google Business Profile reviews next to app reviews', async () => {
+  const realFetch = global.fetch;
+  const calls = [];
+  const PLACE = 'ChIJneffPavingTest01';
+  const googleMock = async (url, init = {}) => {
+    const u = String(url);
+    if (!u.startsWith('https://places.googleapis.com/')) return realFetch(url, init);
+    calls.push({ url: u, init });
+    const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+    if (u.endsWith('/places:searchText')) {
+      return json(200, { places: [
+        { id: 'ChIJsomeoneElse0001', displayName: { text: 'Other Asphalt Co' }, nationalPhoneNumber: '(740) 555-0000' },
+        { id: 'ChIJsimilarName0001', displayName: { text: 'Neff Paving Supply' }, nationalPhoneNumber: '(614) 555-0101' },
+        { id: PLACE, displayName: { text: 'Neff Paving LLC' }, nationalPhoneNumber: '(740) 453-3063' },
+      ] });
+    }
+    if (u.includes('/places/ChIJbogus')) return json(404, { error: { message: 'Not found' } });
+    if (u.includes(`/places/${PLACE}`)) {
+      return json(200, {
+        id: PLACE, displayName: { text: 'Neff Paving LLC' }, formattedAddress: 'Zanesville, OH',
+        rating: 4.8, userRatingCount: 57, googleMapsUri: 'https://maps.google.com/?cid=1',
+        reviews: [
+          { rating: 5, text: { text: 'Driveway looks brand new' }, publishTime: '2030-01-02T00:00:00Z',
+            relativePublishTimeDescription: 'a week ago', googleMapsUri: 'https://maps.google.com/review/1',
+            authorAttribution: { displayName: 'Pat Smith', uri: 'https://maps.google.com/contrib/1', photoUri: 'https://lh3.googleusercontent.com/a' } },
+          { rating: 4, text: { text: 'On time and tidy' }, publishTime: '2020-01-01T00:00:00Z', authorAttribution: { displayName: 'Lee' } },
+        ],
+      });
+    }
+    return json(500, {});
+  };
+  global.fetch = googleMock;
+  const t = S.customer.accessToken;
+  try {
+    // Without an API key nothing changes and Google is never called.
+    delete process.env.GOOGLE_PLACES_API_KEY;
+    const before = await neff.get('/reviews', t);
+    assert.equal(before.status, 200);
+    assert.equal(before.body.data.length, 1, 'the app review is still listed');
+    assert.ok(before.body.data.every((r) => r.source === 'app'));
+    assert.equal((await neff.put('/admin/reviews/google', S.admin).send({})).status, 503);
+    assert.equal(calls.length, 0);
+
+    process.env.GOOGLE_PLACES_API_KEY = 'test-key';
+    assert.equal((await neff.put('/admin/reviews/google', t).send({})).status, 403, 'customers cannot link a listing');
+    assert.equal((await neff.put('/admin/reviews/google', S.admin).send({ placeId: 'bad id!' })).status, 400);
+    assert.equal((await neff.put('/admin/reviews/google', S.admin).send({ placeId: 'ChIJbogusPlace0001' })).status, 400);
+
+    // Found by name: the other business in the results is skipped.
+    const link = await neff.put('/admin/reviews/google', S.admin).send({});
+    assert.equal(link.status, 200, JSON.stringify(link.body));
+    assert.equal(link.body.data.placeId, PLACE);
+    assert.equal(link.body.data.listing.reviewCount, 57);
+    const sent = calls.find((c) => c.url.endsWith('/places:searchText'));
+    assert.equal(sent.init.headers['X-Goog-Api-Key'], 'test-key');
+
+    const list = await neff.get('/reviews', t);
+    const google = list.body.data.filter((r) => r.source === 'google');
+    assert.equal(google.length, 2);
+    assert.equal(list.body.data[0].authorName, 'Pat Smith', 'newest first across both sources');
+    assert.ok(google.every((r) => r.id < 0 && r.customer === null));
+    assert.ok(list.body.data.some((r) => r.source === 'app'));
+
+    const sum = await neff.get('/reviews/summary', t);
+    assert.equal(sum.body.data.google.rating, 4.8);
+    assert.equal(sum.body.data.google.writeReviewUrl, `https://search.google.com/local/writereview?placeid=${PLACE}`);
+    assert.equal(sum.body.data.app.reviewCount, 1);
+
+    // Cached: a second read doesn't call Google again.
+    const n = calls.length;
+    const again = await neff.get('/reviews', t);
+    assert.equal(again.status, 200);
+    assert.equal(again.body.data.filter((r) => r.source === 'google').length, 2);
+    assert.equal(calls.length, n);
+
+    // Concurrent cold reads share one Google call.
+    require('../v1/google-reviews')._cache.clear();
+    const m0 = calls.length;
+    await Promise.all([neff.get('/reviews', t), neff.get('/reviews/summary', t)]);
+    assert.equal(calls.length, m0 + 1);
+
+    // Other companies don't see Neff's Google reviews.
+    const m = await api('muskingum').get('/reviews', t);
+    assert.ok(m.body.data.every((r) => r.source === 'app'));
+
+    // Google being down never breaks the tab.
+    require('../v1/google-reviews')._cache.clear();
+    global.fetch = async (url, init) => (String(url).startsWith('https://places.googleapis.com/') ? new Response('{}', { status: 500 }) : realFetch(url, init));
+    const down = await neff.get('/reviews', t);
+    assert.equal(down.status, 200);
+    assert.ok(down.body.data.every((r) => r.source === 'app'));
+
+    const unlink = await neff.put('/admin/reviews/google', S.admin).send({ clear: true });
+    assert.equal(unlink.body.data.placeId, null);
+
+    // Unlinked on purpose: never re-linked automatically.
+    global.fetch = googleMock;
+    const gr = require('../v1/google-reviews');
+    gr._cache.clear(); gr._autoTried.clear();
+    const off = await neff.get('/reviews', t);
+    assert.ok(off.body.data.every((r) => r.source === 'app'));
+
+    // Never linked: the listing is found by phone and linked on first use.
+    await pool.query("UPDATE app.companies SET google_place_id = NULL WHERE key = 'neff'");
+    const auto = await neff.get('/reviews', t);
+    assert.equal(auto.body.data.filter((r) => r.source === 'google').length, 2);
+    const saved = await pool.query("SELECT google_place_id FROM app.companies WHERE key = 'neff'");
+    assert.equal(saved.rows[0].google_place_id, PLACE);
+  } finally {
+    global.fetch = realFetch;
+    delete process.env.GOOGLE_PLACES_API_KEY;
+  }
+});
