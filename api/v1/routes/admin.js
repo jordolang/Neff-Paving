@@ -155,8 +155,11 @@ r.get('/tracking/live', need('tracking.view_live'), wrap(async (req, res) => {
 
 r.get('/tracking/:userId/trail', need('tracking.view_live'), wrap(async (req, res) => {
   const userId = intParam(req.params.userId, 'userId');
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(req.query.date || '') ? req.query.date : new Date().toISOString().slice(0, 10);
   const tz = process.env.COMPANY_TIMEZONE || 'America/New_York';
+  // Default to today in the company's time zone: the points are bucketed by that day, so a UTC
+  // date showed an empty trail every evening once UTC had rolled over to tomorrow.
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(req.query.date || '') ? req.query.date
+    : new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date());
   const rows = await q(
     `SELECT p.latitude, p.longitude, p.recorded_at FROM app.location_points p
      JOIN app.time_entries t ON t.id = p.time_entry_id
