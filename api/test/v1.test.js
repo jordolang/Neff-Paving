@@ -458,6 +458,9 @@ test('job applications and deletion requests reach staff only, with an iPhone pu
     assert.equal(push.body.threadId, th.id);
     assert.equal((await pool.query("SELECT 1 FROM app.devices WHERE token = 'dead-token'")).rowCount, 0);
 
+    for (const form of ['constructor', '__proto__', 'toString']) {
+      assert.equal((await neff.post('/inbound/website-form').set('X-Inbound-Secret', 'shh').send({ form, name: 'X', email: 'x@example.test' })).status, 400);
+    }
     const del = await neff.post('/inbound/website-form').set('X-Inbound-Secret', 'shh').send({
       form: 'delete-my-data', name: 'Dee Lete', email: 'dee@example.test', request_type: 'Delete my data', details: 'Remove me',
     });

@@ -128,7 +128,9 @@ function messageBody(kind, b) {
   const lines = [];
   const main = clean(b[MAIN_TEXT[kind]]);
   if (main) lines.push(main, '');
-  const facts = FACTS[kind](b).filter(([, v]) => v);
+  const factsFor = Object.hasOwn(FACTS, kind) ? FACTS[kind] : null;
+  if (typeof factsFor !== 'function') throw badRequest('Unknown form');
+  const facts = factsFor(b).filter(([, v]) => v);
   lines.push(...facts.map(([k, v]) => `${k}: ${v}`));
   lines.push('', FOOTER[kind]);
   return lines.join('\n').trim();
@@ -139,7 +141,8 @@ r.post('/website-form', wrap(async (req, res) => {
   // The secret belongs to one company's website; it can't be replayed against another tenant.
   if (req.company.key !== (process.env.WEBSITE_FORM_COMPANY || 'neff')) throw new ApiError(403, 'forbidden', 'Not allowed for this company');
   const b = req.body || {};
-  const kind = FORM_KINDS[b.form] ? b.form : null;
+  // Own keys only, so names like "constructor" or "__proto__" are refused.
+  const kind = typeof b.form === 'string' && Object.hasOwn(FORM_KINDS, b.form) ? b.form : null;
   if (!kind) throw badRequest(`form must be one of: ${Object.keys(FORM_KINDS).join(', ')}`);
   const email = clean(b.email, 254).toLowerCase();
   const name = clean(b.name, 120);
