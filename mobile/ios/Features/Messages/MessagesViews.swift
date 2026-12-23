@@ -13,6 +13,11 @@ struct ThreadsView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
                             Text(thread.subject).font(.headline).lineLimit(1)
+                            if thread.isFromWebsite {
+                                Label("Website", systemImage: "globe").labelStyle(.titleAndIcon)
+                                    .font(.caption2.bold()).padding(.horizontal, 6).padding(.vertical, 2)
+                                    .background(.secondary.opacity(0.15), in: Capsule())
+                            }
                             Spacer()
                             if let count = thread.unreadCount, count > 0 {
                                 Text("\(count)").font(.caption.bold()).padding(6)

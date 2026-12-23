@@ -168,7 +168,7 @@ admins via `PUT /admin/roles/:key`.
   "body": "…", "createdAt": "…" }
 // Thread
 { "id": 4, "subject": "…", "jobId": 12 | null, "participants": [...], "lastMessage": Message,
-  "unreadCount": 1, "updatedAt": "…" }
+  "unreadCount": 1, "updatedAt": "…", "source": "app" | "website" }
 
 // Notification
 { "id": 1, "type": "job_completed|status_update|estimate|invoice|message|timeoff|raise|schedule",
@@ -235,6 +235,17 @@ admins via `PUT /admin/roles/:key`.
 | POST | `/threads/:id/messages` | `{ body }` |
 | GET | `/notifications` | `[Notification]` |
 | POST | `/notifications/:id/read` · `/notifications/read-all` | |
+
+Threads with `source: "website"` were created from a neffpaving.com contact or estimate form.
+The visitor is the customer on the thread (an account is created for their email if none
+exists, with no password; they can claim it with Google or forgot-password). While that
+customer has never signed in, staff replies on the thread are also emailed to them (needs
+`RESEND_API_KEY` + `FORM_FROM_EMAIL`); their email replies go to the office inbox.
+
+### Website inbound (server to server)
+| Method | Path | Notes |
+| --- | --- | --- |
+| POST | `/inbound/website-form` | Header `X-Inbound-Secret: $WEBSITE_FORM_SECRET` (404 when unset). `{ form: "contact"\|"estimate", name, email, phone?, message?, project_type?, address?, notes?, area_sqft? }` → `{ threadId, estimateId, customerId }`. `estimate` also creates an estimate request. Called by the website's `/api/send-form` when `MOBILE_API_URL` and `WEBSITE_FORM_SECRET` are set on the website project. |
 
 ### Time & tracking (`time.clock`)
 | Method | Path | Notes |

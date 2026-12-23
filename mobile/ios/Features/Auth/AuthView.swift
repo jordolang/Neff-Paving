@@ -78,7 +78,7 @@ struct AuthView: View {
                             .background(.white, in: RoundedRectangle(cornerRadius: 12))
                             .foregroundStyle(.black)
                     }
-                    .disabled(busy || AppConfig.current.googleClientID == nil)
+                    .disabled(busy)
 
                     if mode == .login {
                         Button("Forgot password?") { showForgot = true }.font(.footnote)
@@ -146,6 +146,12 @@ struct AuthView: View {
 
     private func googleSignIn() {
         error = nil
+        // Without a real OAuth client ID the button used to be silently disabled, so tapping it
+        // did nothing. Say why instead.
+        guard AppConfig.current.googleClientID != nil, GIDSignIn.sharedInstance.configuration != nil else {
+            error = "Google sign-in isn't set up for this app yet. Use email and password for now."
+            return
+        }
         guard let presenter = UIApplication.shared.topViewController else { return }
         busy = true
         Task {

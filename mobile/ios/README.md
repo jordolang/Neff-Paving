@@ -30,7 +30,7 @@ generated Info.plist:
 | Setting | Purpose |
 | --- | --- |
 | `COMPANY_KEY` | `neff`, `muskingum` or `austin`; sent as `X-Company` on every request and selects the theme |
-| `API_BASE_URL` | Debug: `http://localhost:3000/api/v1`; Release: `https://api.neffpaving.com/api/v1` (change before shipping) |
+| `API_BASE_URL` | Debug: `http://localhost:3000/api/v1`; Release: `https://neff-service-api.vercel.app/api/v1` (the `neff-service-api` Vercel project; switch to a custom domain once its DNS record exists) |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_REVERSED_CLIENT_ID` | iOS OAuth client from Google Cloud Console. The `REPLACE_ME` placeholders disable the Google button. |
 | `PRODUCT_BUNDLE_IDENTIFIER`, `APP_DISPLAY_NAME` | App identity in the store |
 

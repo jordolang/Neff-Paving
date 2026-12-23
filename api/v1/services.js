@@ -64,10 +64,11 @@ async function audit(req, action, target, targetId, detail = {}) {
 }
 
 // ── Uploads ────────────────────────────────────────────────────────────────
-// Serverless filesystems are read-only except the temp dir. There uploads belong in Supabase
-// Storage; the temp-dir fallback only keeps the server booting until that's configured.
+// On Vercel the deployment filesystem is read-only (only /tmp is writable), and multer's
+// diskStorage mkdirs its destination as soon as it is constructed, so a path under the
+// deployment crashed every request at import time. Default to /tmp there.
 const UPLOAD_DIR = path.resolve(process.env.UPLOAD_DIR
-  || (process.env.VERCEL ? path.join(require('os').tmpdir(), 'neff-uploads') : path.join(__dirname, '..', 'uploads')));
+  || (process.env.VERCEL ? path.join(require('os').tmpdir(), 'uploads') : path.join(__dirname, '..', 'uploads')));
 // Serverless filesystems are read-only; there uploads go to Supabase Storage instead.
 try { fs.mkdirSync(UPLOAD_DIR, { recursive: true }); } catch (e) { if (!process.env.VERCEL) throw e; }
 
@@ -248,8 +249,37 @@ async function loadCustomerJob(req, id) {
   return j;
 }
 
+// ── Email (Resend) ─────────────────────────────────────────────────────────
+/**
+ * Sends one email through Resend, the relay the website forms use. Needs RESEND_API_KEY and
+ * FORM_FROM_EMAIL (an address on a domain verified in that Resend account). Returns false,
+ * without throwing, when email is not configured or the send fails.
+ */
+let emailSender = async (payload) => {
+  const r = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!r.ok) throw new Error(`resend ${r.status}: ${(await r.text().catch(() => '')).slice(0, 200)}`);
+  return true;
+};
+const emailConfigured = () => !!(process.env.RESEND_API_KEY && process.env.FORM_FROM_EMAIL);
+async function sendEmail({ to, subject, text, replyTo }) {
+  if (!emailConfigured()) return false;
+  try {
+    return await emailSender({ from: process.env.FORM_FROM_EMAIL, to, subject, text, ...(replyTo ? { reply_to: replyTo } : {}) });
+  } catch (e) {
+    console.error('email send failed:', e.message);
+    return false;
+  }
+}
+/** Test hook: swaps the sender and returns the previous one so it can be restored. */
+const setEmailSender = (fn) => { const prev = emailSender; emailSender = fn; return prev; };
+
 module.exports = {
   notify, usersWithRoles, adminIds, audit, upload, uploadedPath, mediaKind, UPLOAD_DIR, uploadHeaders, MEDIA_TYPES,
   encrypt, decrypt, verifyGoogle, setGoogleVerifier, JOB_SELECT, assignedPredicate,
-  loadInternalJob, loadCustomerJob, CUSTOMER_VISIBLE_MEDIA,
+  loadInternalJob, loadCustomerJob, CUSTOMER_VISIBLE_MEDIA, sendEmail, emailConfigured, setEmailSender,
 };
