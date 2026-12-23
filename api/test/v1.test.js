@@ -546,7 +546,7 @@ test('reviews tab shows Google Business Profile reviews next to app reviews', as
   const realFetch = global.fetch;
   const calls = [];
   const PLACE = 'ChIJneffPavingTest01';
-  global.fetch = async (url, init = {}) => {
+  const googleMock = async (url, init = {}) => {
     const u = String(url);
     if (!u.startsWith('https://places.googleapis.com/')) return realFetch(url, init);
     calls.push({ url: u, init });
@@ -573,6 +573,7 @@ test('reviews tab shows Google Business Profile reviews next to app reviews', as
     }
     return json(500, {});
   };
+  global.fetch = googleMock;
   const t = S.customer.accessToken;
   try {
     // Without an API key nothing changes and Google is never called.
@@ -635,6 +636,20 @@ test('reviews tab shows Google Business Profile reviews next to app reviews', as
 
     const unlink = await neff.put('/admin/reviews/google', S.admin).send({ clear: true });
     assert.equal(unlink.body.data.placeId, null);
+
+    // Unlinked on purpose: never re-linked automatically.
+    global.fetch = googleMock;
+    const gr = require('../v1/google-reviews');
+    gr._cache.clear(); gr._autoTried.clear();
+    const off = await neff.get('/reviews', t);
+    assert.ok(off.body.data.every((r) => r.source === 'app'));
+
+    // Never linked: the listing is found by phone and linked on first use.
+    await pool.query("UPDATE app.companies SET google_place_id = NULL WHERE key = 'neff'");
+    const auto = await neff.get('/reviews', t);
+    assert.equal(auto.body.data.filter((r) => r.source === 'google').length, 2);
+    const saved = await pool.query("SELECT google_place_id FROM app.companies WHERE key = 'neff'");
+    assert.equal(saved.rows[0].google_place_id, PLACE);
   } finally {
     global.fetch = realFetch;
     delete process.env.GOOGLE_PLACES_API_KEY;

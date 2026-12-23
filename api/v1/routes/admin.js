@@ -646,14 +646,15 @@ r.get('/reviews', need('reviews.manage'), wrap(async (req, res) => {
 r.get('/reviews/google', need('reviews.manage'), wrap(async (req, res) => {
   ok(res, {
     configured: googleReviews.enabled(),
-    placeId: (await one('SELECT google_place_id FROM app.companies WHERE id = $1', [req.company.id])).google_place_id,
+    placeId: (await one('SELECT google_place_id FROM app.companies WHERE id = $1', [req.company.id])).google_place_id || null,
     listing: googleReviews.summary(await googleReviews.forCompany(req.company)),
   });
 }));
 /** Body: { placeId } to link a listing, {} to find it by the company's name, { placeId: null, clear: true } to unlink. */
 r.put('/reviews/google', need('reviews.manage'), wrap(async (req, res) => {
   if (req.body.clear === true) {
-    await q('UPDATE app.companies SET google_place_id = NULL WHERE id = $1', [req.company.id]);
+    // '' (not NULL) marks it unlinked on purpose, so it isn't linked again automatically.
+    await q("UPDATE app.companies SET google_place_id = '' WHERE id = $1", [req.company.id]);
     C.invalidateCompanies();
     await svc.audit(req, 'reviews.google_unlink', 'company', req.company.id, {});
     return ok(res, { configured: googleReviews.enabled(), placeId: null, listing: null });

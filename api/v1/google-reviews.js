@@ -130,12 +130,31 @@ async function forCompany(company, log = console) {
     // Read the place ID fresh: the company cache is per instance, so a link or unlink made
     // on another instance would otherwise go unseen there.
     const row = await one('SELECT google_place_id FROM app.companies WHERE id = $1', [company.id]);
-    if (!row || !row.google_place_id) return null;
-    return await fetchPlace(row.google_place_id);
+    if (!row || row.google_place_id === '') return null; // '' = unlinked by an admin: don't auto-link
+    if (row.google_place_id) return await fetchPlace(row.google_place_id);
+    return await autoLink(company);
   } catch (err) {
     log.error(`[google-reviews] ${company.key}: ${err.message}`);
     return null;
   }
+}
+
+/**
+ * Companies with a phone number are linked automatically on first use: their listing is looked
+ * up once by name and phone (see findPlaceId). A failed or empty lookup is retried at most
+ * once an hour per instance, so Google isn't searched on every request.
+ */
+const autoTried = new Map(); // company id -> time of the last lookup
+async function autoLink(company) {
+  if (!company.phone || process.env.GOOGLE_REVIEWS_AUTOLINK === 'false') return null;
+  const last = autoTried.get(company.id);
+  if (last && Date.now() - last < 60 * 60 * 1000) return null;
+  autoTried.set(company.id, Date.now());
+  const id = await findPlaceId(company);
+  if (!id) return null;
+  const data = await fetchPlace(id, { fresh: true });
+  await q('UPDATE app.companies SET google_place_id = $1 WHERE id = $2 AND google_place_id IS NULL', [data.placeId, company.id]);
+  return data;
 }
 
 /** Link a company to a listing (given, or found by name) and return that listing. */
@@ -152,4 +171,4 @@ const summary = (g) => (g ? {
   reviewCount: g.reviewCount, mapsUrl: g.mapsUrl, writeReviewUrl: g.writeReviewUrl,
 } : null);
 
-module.exports = { enabled, forCompany, connect, summary, findPlaceId, _cache: cache };
+module.exports = { enabled, forCompany, connect, summary, findPlaceId, _cache: cache, _autoTried: autoTried };
