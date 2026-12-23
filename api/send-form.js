@@ -147,7 +147,7 @@ module.exports = async function handler(req, res) {
   const attachment = buildAttachment(body.attachment);
   if (attachment) payload.attachments = [attachment];
 
-  // Email the office first, then copy contact and estimate forms into the app's Messages.
+  // Email the office first, then copy the form into the app's Messages.
   // Either delivery counts: the visitor only sees a failure when the message reached
   // neither the inbox nor the app, so the page's email fallback stays honest.
   const emailed = apiKey ? await sendEmail(apiKey, payload) : { ok: false };
@@ -194,8 +194,17 @@ async function sendEmail(apiKey, payload) {
  * threads the office answers from the app. Needs MOBILE_API_URL (…/api/v1) and
  * WEBSITE_FORM_SECRET, the same secret set on the API project.
  */
-const APP_FORMS = new Set(['contact', 'estimate']);
-const APP_FIELDS = ['form', 'name', 'email', 'phone', 'message', 'project_type', 'address', 'notes', 'area_sqft'];
+// Every form is copied to the app. Job applications go without the date of birth, street
+// address and resume, which stay in the office email.
+const APP_FORMS = new Set(['contact', 'estimate', 'careers', 'delete-my-data']);
+const APP_FIELDS = [
+  'form', 'name', 'email', 'phone', 'message', 'project_type', 'address', 'notes', 'area_sqft',
+  'position', 'city', 'state', 'earliest_start_date', 'years_of_experience', 'experience',
+  'equipment_experience', 'cdl', 'valid_drivers_license', 'reliable_transportation',
+  'available_full_time_mon_fri', 'authorized_to_work_us', 'previously_employed_here',
+  'previous_employment_details', 'friends_or_relatives_here', 'friend_or_relative_name',
+  'schedule_conflicts', 'request_type', 'details',
+];
 
 function appInboxConfigured() {
   return !!(process.env.MOBILE_API_URL && process.env.WEBSITE_FORM_SECRET);

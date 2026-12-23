@@ -422,6 +422,56 @@ test('website forms land in Messages; staff replies are emailed to the visitor',
   assert.equal((await neff.post('/inbound/website-form').set('X-Inbound-Secret', 'shh').send({ ...form, email: 'bad' })).status, 404);
 });
 
+test('job applications and deletion requests reach staff only, with an iPhone push', async () => {
+  process.env.WEBSITE_FORM_SECRET = 'shh';
+  const { privateKey } = require('crypto').generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  process.env.APNS_PRIVATE_KEY = privateKey.export({ type: 'pkcs8', format: 'pem' }).replace(/\n/g, '\\n');
+  process.env.APNS_KEY_ID = 'KEY1234567';
+  const pushes = [];
+  const originalTransport = svc.setApnsTransport(async (host, token, headers, body) => {
+    pushes.push({ host, token, headers, body: JSON.parse(body) });
+    if (token === 'dead-token') return { status: 410, reason: 'Unregistered' };
+    return { status: 200, reason: '' };
+  });
+  try {
+    assert.equal((await neff.post('/auth/device', S.admin).send({ token: 'admin-phone', platform: 'ios' })).status < 300, true);
+    assert.equal((await neff.post('/auth/device', S.admin).send({ token: 'dead-token', platform: 'ios' })).status < 300, true);
+    const app = await neff.post('/inbound/website-form').set('X-Inbound-Secret', 'shh').send({
+      form: 'careers', name: 'Andy Applicant', email: 'andy@example.test', phone: '740-555-0111',
+      position: 'CDL Driver', cdl: 'Yes', experience: 'Ten years driving tri-axles.', date_of_birth: '1990-01-01',
+    });
+    assert.equal(app.status, 201, JSON.stringify(app.body));
+    assert.equal(app.body.data.customerId, null);
+    assert.equal((await pool.query("SELECT 1 FROM app.users WHERE email = 'andy@example.test'")).rowCount, 0);
+    const th = (await neff.get('/threads', S.admin)).body.data.find((x) => x.id === app.body.data.threadId);
+    assert.match(th.subject, /Job application \(CDL Driver\): Andy Applicant/);
+    assert.match(th.lastMessage.body, /tri-axles/);
+    assert.doesNotMatch(th.lastMessage.body, /1990/);
+    assert.equal((await neff.get(`/threads/${th.id}/messages`, S.customer.accessToken)).status, 404);
+
+    const push = pushes.find((p) => p.token === 'admin-phone');
+    assert.ok(push, 'admin iPhone got a push');
+    assert.equal(push.host, 'https://api.push.apple.com');
+    assert.equal(push.headers['apns-topic'], 'com.neffpaving.app');
+    assert.match(push.headers.authorization, /^bearer [\w-]+\.[\w-]+\.[\w-]+$/);
+    assert.equal(push.body.aps.alert.title, 'Website: Job application');
+    assert.equal(push.body.threadId, th.id);
+    assert.equal((await pool.query("SELECT 1 FROM app.devices WHERE token = 'dead-token'")).rowCount, 0);
+
+    const del = await neff.post('/inbound/website-form').set('X-Inbound-Secret', 'shh').send({
+      form: 'delete-my-data', name: 'Dee Lete', email: 'dee@example.test', request_type: 'Delete my data', details: 'Remove me',
+    });
+    assert.equal(del.status, 201, JSON.stringify(del.body));
+    const dth = (await neff.get('/threads', S.admin)).body.data.find((x) => x.id === del.body.data.threadId);
+    assert.match(dth.lastMessage.body, /Remove me/);
+  } finally {
+    svc.setApnsTransport(originalTransport);
+    delete process.env.APNS_PRIVATE_KEY;
+    delete process.env.APNS_KEY_ID;
+    delete process.env.WEBSITE_FORM_SECRET;
+  }
+});
+
 test('Google sign-in creates or links an account', async () => {
   svc.setGoogleVerifier(async (tok) => {
     if (tok !== 'good') throw new Error('bad');

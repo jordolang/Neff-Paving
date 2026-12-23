@@ -3,9 +3,12 @@
 /**
  * /inbound — server-to-server hooks from the company website.
  *
- * POST /inbound/website-form turns a neffpaving.com contact or estimate form submission
- * into a conversation in the app's Messages (and, for estimates, an estimate request), so
- * the office can answer from the app. The website's /api/send-form calls it after emailing
+ * POST /inbound/website-form copies every neffpaving.com form into the app's Messages, so
+ * the office sees it there as well as in its email inbox:
+ *   - contact and estimate forms become a conversation with the visitor (estimates also
+ *     file an estimate request), which the office can answer from the app;
+ *   - job applications and data deletion requests become staff-only threads: the applicant
+ *     or requester gets no account and is answered by email. The website's /api/send-form calls it after emailing
  * the office. It is authenticated by a shared secret (WEBSITE_FORM_SECRET, sent as
  * X-Inbound-Secret) and answers 404 when that secret is not configured.
  */
@@ -70,21 +73,64 @@ async function customerFor(company, { email, name, phone }, client) {
 const FORM_KINDS = {
   contact: { subject: 'Website contact form', staffRoles: ['super_admin', 'admin', 'office_staff'] },
   estimate: { subject: 'Website estimate request', staffRoles: ['super_admin', 'admin', 'office_staff', 'estimator'] },
+  careers: { subject: 'Job application', staffRoles: ['super_admin', 'admin', 'office_staff'], internal: true },
+  'delete-my-data': { subject: 'Data deletion request', staffRoles: ['super_admin', 'admin'], internal: true },
 };
 
-function messageBody(kind, b) {
-  const lines = [];
-  const main = clean(kind === 'estimate' ? b.notes : b.message);
-  if (main) lines.push(main, '');
-  const facts = [
+const yesNo = (v) => clean(v, 40);
+
+/**
+ * What the app copy shows, per form. Job applications leave out the date of birth and the
+ * street address: those stay in the office email (with the resume), not on every staff phone.
+ */
+const FACTS = {
+  contact: (b) => [['Phone', clean(b.phone, 32)], ['Email', clean(b.email, 254)]],
+  estimate: (b) => [
     ['Phone', clean(b.phone, 32)],
     ['Email', clean(b.email, 254)],
     ['Project type', clean(b.project_type, 100)],
     ['Address', clean(b.address, 300)],
     ['Measured area', clean(b.area_sqft, 20) && `${clean(b.area_sqft, 20)} sq ft`],
-  ].filter(([, v]) => v);
+  ],
+  careers: (b) => [
+    ['Position', clean(b.position, 100)],
+    ['Phone', clean(b.phone, 32)],
+    ['Email', clean(b.email, 254)],
+    ['City', [clean(b.city, 80), clean(b.state, 2)].filter(Boolean).join(', ')],
+    ['Earliest start', clean(b.earliest_start_date, 20)],
+    ['Years of experience', clean(b.years_of_experience, 40)],
+    ['Equipment', clean(b.equipment_experience, 300)],
+    ['CDL', yesNo(b.cdl)],
+    ['Valid driver\'s license', yesNo(b.valid_drivers_license)],
+    ['Reliable transportation', yesNo(b.reliable_transportation)],
+    ['Full time Mon–Fri', yesNo(b.available_full_time_mon_fri)],
+    ['Authorized to work in the US', yesNo(b.authorized_to_work_us)],
+    ['Worked here before', [yesNo(b.previously_employed_here), clean(b.previous_employment_details, 300)].filter(Boolean).join(': ')],
+    ['Friends or relatives here', [yesNo(b.friends_or_relatives_here), clean(b.friend_or_relative_name, 120)].filter(Boolean).join(': ')],
+    ['Schedule conflicts', clean(b.schedule_conflicts, 500)],
+  ],
+  'delete-my-data': (b) => [
+    ['Request', clean(b.request_type, 100)],
+    ['Phone', clean(b.phone, 32)],
+    ['Email', clean(b.email, 254)],
+  ],
+};
+
+const MAIN_TEXT = { contact: 'message', estimate: 'notes', careers: 'experience', 'delete-my-data': 'details' };
+const FOOTER = {
+  contact: 'Sent from the contact form on the website.',
+  estimate: 'Sent from the estimate form on the website.',
+  careers: 'Sent from the careers page on the website. The full application, with any resume, is in the office email. Reply to the applicant by email.',
+  'delete-my-data': 'Sent from the data deletion page on the website. Reply to the requester by email.',
+};
+
+function messageBody(kind, b) {
+  const lines = [];
+  const main = clean(b[MAIN_TEXT[kind]]);
+  if (main) lines.push(main, '');
+  const facts = FACTS[kind](b).filter(([, v]) => v);
   lines.push(...facts.map(([k, v]) => `${k}: ${v}`));
-  lines.push('', `Sent from the ${kind === 'estimate' ? 'estimate form' : 'contact form'} on the website.`);
+  lines.push('', FOOTER[kind]);
   return lines.join('\n').trim();
 }
 
@@ -94,7 +140,7 @@ r.post('/website-form', wrap(async (req, res) => {
   if (req.company.key !== (process.env.WEBSITE_FORM_COMPANY || 'neff')) throw new ApiError(403, 'forbidden', 'Not allowed for this company');
   const b = req.body || {};
   const kind = FORM_KINDS[b.form] ? b.form : null;
-  if (!kind) throw badRequest('form must be contact or estimate');
+  if (!kind) throw badRequest(`form must be one of: ${Object.keys(FORM_KINDS).join(', ')}`);
   const email = clean(b.email, 254).toLowerCase();
   const name = clean(b.name, 120);
   if (!isEmail(email)) throw badRequest('A valid email is required');
@@ -103,41 +149,46 @@ r.post('/website-form', wrap(async (req, res) => {
   const company = req.company;
   const staff = await svc.usersWithRoles(company.id, FORM_KINDS[kind].staffRoles);
 
+  const { internal } = FORM_KINDS[kind];
+
   const out = await H.tx(async (c) => {
-    const user = await customerFor(company, { email, name, phone }, c);
+    // Applicants and deletion requesters get no account: their thread is staff-only.
+    const user = internal ? null : await customerFor(company, { email, name, phone }, c);
+    const userId = user ? user.id : null;
     const body = messageBody(kind, b);
     // A resent or double-submitted form (same visitor, same text, within 10 minutes) returns the
     // first thread instead of filing a duplicate inquiry.
     const dup = await one(
       `SELECT t.id FROM app.threads t JOIN app.messages m ON m.thread_id = t.id
-       WHERE t.company_id = $1 AND t.source = 'website' AND t.created_by = $2 AND m.body = $3
-         AND t.updated_at > now() - interval '10 minutes' LIMIT 1`, [company.id, user.id, body], c,
+       WHERE t.company_id = $1 AND t.source = 'website' AND t.created_by IS NOT DISTINCT FROM $2 AND m.body = $3
+         AND t.updated_at > now() - interval '10 minutes' LIMIT 1`, [company.id, userId, body], c,
     );
-    if (dup) return { userId: user.id, threadId: dup.id, estimateId: null, subject: null, duplicate: true };
+    if (dup) return { userId, threadId: dup.id, estimateId: null, subject: null, duplicate: true };
     let estimateId = null;
     if (kind === 'estimate') {
       const sq = Number(clean(b.area_sqft, 20));
       const est = await one(
         `INSERT INTO app.estimates (company_id, customer_id, service_type, description, service_address, square_feet, notes)
          VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-        [company.id, user.id, clean(b.project_type, 100) || 'Estimate request', clean(b.notes),
+        [company.id, userId, clean(b.project_type, 100) || 'Estimate request', clean(b.notes),
           S.address({ line1: clean(b.address, 200) }), Number.isFinite(sq) && sq > 0 && sq < 1e9 ? sq.toFixed(2) : null,
           'Requested on the website estimate form'], c,
       );
       estimateId = est.id;
     }
-    const subject = `${FORM_KINDS[kind].subject}: ${name}`.slice(0, 200);
+    const position = kind === 'careers' ? clean(b.position, 100) : '';
+    const subject = `${FORM_KINDS[kind].subject}${position ? ` (${position})` : ''}: ${name}`.slice(0, 200);
     const t = await one(
       `INSERT INTO app.threads (company_id, subject, created_by, source) VALUES ($1, $2, $3, 'website') RETURNING id`,
-      [company.id, subject, user.id], c,
+      [company.id, subject, userId], c,
     );
     await q(
       `INSERT INTO app.thread_participants (thread_id, user_id, last_read_at)
        SELECT $1, uid, CASE WHEN uid = $3 THEN now() END FROM unnest($2::int[]) uid ON CONFLICT DO NOTHING`,
-      [t.id, [...new Set([user.id, ...staff])], user.id], c,
+      [t.id, [...new Set([userId, ...staff].filter(Boolean))], userId], c,
     );
-    await q('INSERT INTO app.messages (thread_id, sender_id, body) VALUES ($1, $2, $3)', [t.id, user.id, body], c);
-    return { userId: user.id, threadId: t.id, estimateId, subject };
+    await q('INSERT INTO app.messages (thread_id, sender_id, body) VALUES ($1, $2, $3)', [t.id, userId, body], c);
+    return { userId, threadId: t.id, estimateId, subject };
   });
 
   if (out.duplicate) return ok(res, { threadId: out.threadId, estimateId: null, customerId: out.userId, duplicate: true });
@@ -145,7 +196,7 @@ r.post('/website-form', wrap(async (req, res) => {
   try {
     const recipients = staff.filter((id) => id !== out.userId);
     await svc.notify(company.id, recipients, {
-      type: 'message', title: `Website: ${name}`, body: out.subject, data: { threadId: out.threadId },
+      type: 'message', title: internal ? `Website: ${FORM_KINDS[kind].subject}` : `Website: ${name}`, body: out.subject, data: { threadId: out.threadId },
     });
     if (out.estimateId) {
       await svc.notify(company.id, recipients, {

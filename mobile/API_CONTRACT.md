@@ -246,7 +246,7 @@ customer has never signed in, staff replies on the thread are also emailed to th
 ### Website inbound (server to server)
 | Method | Path | Notes |
 | --- | --- | --- |
-| POST | `/inbound/website-form` | Header `X-Inbound-Secret: $WEBSITE_FORM_SECRET` (404 when unset). `{ form: "contact"\|"estimate", name, email, phone?, message?, project_type?, address?, notes?, area_sqft? }` → `{ threadId, estimateId, customerId }`. `estimate` also creates an estimate request. Called by the website's `/api/send-form` when `MOBILE_API_URL` and `WEBSITE_FORM_SECRET` are set on the website project. |
+| POST | `/inbound/website-form` | Header `X-Inbound-Secret: $WEBSITE_FORM_SECRET` (404 when unset). `{ form: "contact"\|"estimate"\|"careers"\|"delete-my-data", name, email, phone?, ...form fields }` → `{ threadId, estimateId, customerId }`. `estimate` also creates an estimate request. `careers` and `delete-my-data` create staff-only threads with no customer account (`customerId: null`); applications omit date of birth, street address and resume. Called by the website's `/api/send-form` when `MOBILE_API_URL` and `WEBSITE_FORM_SECRET` are set on the website project. |
 
 ### Time & tracking (`time.clock`)
 | Method | Path | Notes |

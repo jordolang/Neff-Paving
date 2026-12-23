@@ -200,11 +200,27 @@ describe('/api/send-form → app Messages', () => {
     expect(sent).toEqual({ form: 'contact', name: 'Pat', email: 'p@example.com', message: 'Hi' })
   })
 
-  it('does not copy careers applications into the app', async () => {
+  it('copies a job application without the date of birth, street address or resume', async () => {
     const res = mockRes()
-    await handler(post({ form: 'careers', name: 'Pat', email: 'p@example.com' }), res)
+    await handler(post({
+      form: 'careers', name: 'Pat', email: 'p@example.com', position: 'CDL Driver', cdl: 'Yes',
+      date_of_birth: '1990-01-01', street_address: '1 Main St', zip: '43701',
+      attachment: { filename: 'resume.pdf', content: 'JVBERi0x' }
+    }), res)
     expect(res.statusCode).toBe(200)
-    expect(global.fetch).toHaveBeenCalledTimes(1)
+    expect(global.fetch).toHaveBeenCalledTimes(2)
+    expect(global.fetch.mock.calls[0][1].body).toContain('1990-01-01') // the office email keeps it all
+    const sent = JSON.parse(global.fetch.mock.calls[1][1].body)
+    expect(sent).toEqual({ form: 'careers', name: 'Pat', email: 'p@example.com', position: 'CDL Driver', cdl: 'Yes' })
+  })
+
+  it('copies a data deletion request into the app', async () => {
+    const res = mockRes()
+    await handler(post({ form: 'delete-my-data', name: 'Pat', email: 'p@example.com', request_type: 'Delete', details: 'Please' }), res)
+    expect(res.statusCode).toBe(200)
+    expect(JSON.parse(global.fetch.mock.calls[1][1].body)).toEqual({
+      form: 'delete-my-data', name: 'Pat', email: 'p@example.com', request_type: 'Delete', details: 'Please'
+    })
   })
 
   it('still succeeds when email fails but the app got the message', async () => {

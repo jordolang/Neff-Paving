@@ -154,8 +154,11 @@ Trucking share one multi-company API, mounted at `/api/v1`. The full contract is
   otherwise they're stored on disk in `UPLOAD_DIR` and served at `/uploads` (needs a persistent
   disk). The production deployment is the `neff-service-api` Vercel project (root `api/`) — see
   "Hosting on Vercel + Supabase" below.
-- **Push**: notifications are always stored in-app. To deliver pushes, set `PUSH_WEBHOOK_URL`
-  to a relay (e.g. a Firebase Cloud Function using FCM for Android and APNs for iOS); it receives
+- **Push**: notifications are always stored in-app. iPhones get pushes straight from APNs when
+  `APNS_PRIVATE_KEY` (the text of the `.p8` key file) and `APNS_KEY_ID` are set; optional
+  `APNS_TEAM_ID` (default `RW6WZGVLVL`) and `APNS_BUNDLE_ID` (default `com.neffpaving.app`).
+  Production is tried first, then the sandbox for Xcode-installed builds; dead tokens are
+  removed. For Android (or iOS without APNs keys), set `PUSH_WEBHOOK_URL` to a relay; it receives
   `{ devices: [{ user_id, token, platform }], notification: { type, title, body, data } }`.
 - **Payments**: with `STRIPE_SECRET_KEY` set, customers pay invoices through Stripe Checkout;
   point a Stripe webhook at `/api/v1/webhooks/stripe` with `STRIPE_WEBHOOK_SECRET`.
