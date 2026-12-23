@@ -262,8 +262,8 @@ async function sendEmail({ to, subject, text, replyTo }) {
     return false;
   }
 }
-/** Test hook. */
-const setEmailSender = (fn) => { emailSender = fn; };
+/** Test hook: swaps the sender and returns the previous one so it can be restored. */
+const setEmailSender = (fn) => { const prev = emailSender; emailSender = fn; return prev; };
 
 module.exports = {
   notify, usersWithRoles, adminIds, audit, upload, uploadedPath, mediaKind, UPLOAD_DIR, uploadHeaders, MEDIA_TYPES,

@@ -153,13 +153,22 @@ r.get('/tracking/live', need('tracking.view_live'), wrap(async (req, res) => {
   })).filter((x) => x.latitude !== null && x.longitude !== null));
 }));
 
+/** Today's date (YYYY-MM-DD) in tz, falling back to Eastern if tz is not a valid zone. */
+function companyToday(tz) {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date());
+  } catch {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date());
+  }
+}
+
 r.get('/tracking/:userId/trail', need('tracking.view_live'), wrap(async (req, res) => {
   const userId = intParam(req.params.userId, 'userId');
   const tz = process.env.COMPANY_TIMEZONE || 'America/New_York';
   // Default to today in the company's time zone: the points are bucketed by that day, so a UTC
   // date showed an empty trail every evening once UTC had rolled over to tomorrow.
   const date = /^\d{4}-\d{2}-\d{2}$/.test(req.query.date || '') ? req.query.date
-    : new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date());
+    : companyToday(tz);
   const rows = await q(
     `SELECT p.latitude, p.longitude, p.recorded_at FROM app.location_points p
      JOIN app.time_entries t ON t.id = p.time_entry_id

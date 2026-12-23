@@ -57,9 +57,9 @@ async function customerFor(company, { email, name, phone }, client) {
        ON CONFLICT ((lower(email))) DO UPDATE SET email = app.users.email RETURNING *`,
       [email.toLowerCase(), first, last, phone || null], client,
     );
-  } else if (!user.phone && phone) {
-    user = await one('UPDATE app.users SET phone = $1 WHERE id = $2 RETURNING *', [phone, user.id], client);
   }
+  // An existing account's profile is never changed: the website can't prove the visitor owns
+  // that email. The phone they typed is still in the message body.
   await q(
     `INSERT INTO app.memberships (user_id, company_id, role) VALUES ($1, $2, 'customer')
      ON CONFLICT (user_id, company_id) DO NOTHING`, [user.id, company.id], client,
@@ -90,6 +90,8 @@ function messageBody(kind, b) {
 
 r.post('/website-form', wrap(async (req, res) => {
   checkSecret(req);
+  // The secret belongs to one company's website; it can't be replayed against another tenant.
+  if (req.company.key !== (process.env.WEBSITE_FORM_COMPANY || 'neff')) throw new ApiError(403, 'forbidden', 'Not allowed for this company');
   const b = req.body || {};
   const kind = FORM_KINDS[b.form] ? b.form : null;
   if (!kind) throw badRequest('form must be contact or estimate');
@@ -103,6 +105,15 @@ r.post('/website-form', wrap(async (req, res) => {
 
   const out = await H.tx(async (c) => {
     const user = await customerFor(company, { email, name, phone }, c);
+    const body = messageBody(kind, b);
+    // A resent or double-submitted form (same visitor, same text, within 10 minutes) returns the
+    // first thread instead of filing a duplicate inquiry.
+    const dup = await one(
+      `SELECT t.id FROM app.threads t JOIN app.messages m ON m.thread_id = t.id
+       WHERE t.company_id = $1 AND t.source = 'website' AND t.created_by = $2 AND m.body = $3
+         AND t.updated_at > now() - interval '10 minutes' LIMIT 1`, [company.id, user.id, body], c,
+    );
+    if (dup) return { userId: user.id, threadId: dup.id, estimateId: null, subject: null, duplicate: true };
     let estimateId = null;
     if (kind === 'estimate') {
       const sq = Number(clean(b.area_sqft, 20));
@@ -110,7 +121,7 @@ r.post('/website-form', wrap(async (req, res) => {
         `INSERT INTO app.estimates (company_id, customer_id, service_type, description, service_address, square_feet, notes)
          VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
         [company.id, user.id, clean(b.project_type, 100) || 'Estimate request', clean(b.notes),
-          S.address({ line1: clean(b.address, 200) }), Number.isFinite(sq) && sq > 0 ? sq.toFixed(2) : null,
+          S.address({ line1: clean(b.address, 200) }), Number.isFinite(sq) && sq > 0 && sq < 1e9 ? sq.toFixed(2) : null,
           'Requested on the website estimate form'], c,
       );
       estimateId = est.id;
@@ -125,20 +136,26 @@ r.post('/website-form', wrap(async (req, res) => {
        SELECT $1, uid, CASE WHEN uid = $3 THEN now() END FROM unnest($2::int[]) uid ON CONFLICT DO NOTHING`,
       [t.id, [...new Set([user.id, ...staff])], user.id], c,
     );
-    await q('INSERT INTO app.messages (thread_id, sender_id, body) VALUES ($1, $2, $3)', [t.id, user.id, messageBody(kind, b)], c);
+    await q('INSERT INTO app.messages (thread_id, sender_id, body) VALUES ($1, $2, $3)', [t.id, user.id, body], c);
     return { userId: user.id, threadId: t.id, estimateId, subject };
   });
 
-  const recipients = staff.filter((id) => id !== out.userId);
-  await svc.notify(company.id, recipients, {
-    type: 'message', title: `Website: ${name}`, body: out.subject, data: { threadId: out.threadId },
-  });
-  if (out.estimateId) {
+  if (out.duplicate) return ok(res, { threadId: out.threadId, estimateId: null, customerId: out.userId, duplicate: true });
+  // The inquiry is saved; a failed notification or audit write must not report it as lost.
+  try {
+    const recipients = staff.filter((id) => id !== out.userId);
     await svc.notify(company.id, recipients, {
-      type: 'estimate', title: 'New estimate request', body: `${name} (website)`, data: { estimateId: out.estimateId },
+      type: 'message', title: `Website: ${name}`, body: out.subject, data: { threadId: out.threadId },
     });
+    if (out.estimateId) {
+      await svc.notify(company.id, recipients, {
+        type: 'estimate', title: 'New estimate request', body: `${name} (website)`, data: { estimateId: out.estimateId },
+      });
+    }
+    await svc.audit(req, 'inbound.website_form', 'thread', out.threadId, { form: kind, estimateId: out.estimateId });
+  } catch (e) {
+    console.error('[inbound] post-save notify/audit failed:', e.message);
   }
-  await svc.audit(req, 'inbound.website_form', 'thread', out.threadId, { form: kind, estimateId: out.estimateId });
   ok(res, { threadId: out.threadId, estimateId: out.estimateId, customerId: out.userId }, 201);
 }));
 

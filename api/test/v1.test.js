@@ -393,8 +393,14 @@ test('website forms land in Messages; staff replies are emailed to the visitor',
   assert.equal(e.rows[0].service_type, 'Sealcoating');
   assert.equal(e.rows[0].square_feet, '2400.00');
 
+  // Retries of the same submission don't file a second inquiry, and another tenant is refused.
+  const again = await neff.post('/inbound/website-form').set('X-Inbound-Secret', 'shh').send(form);
+  assert.equal(again.body.data.threadId, r.body.data.threadId);
+  assert.equal(again.body.data.duplicate, true);
+  assert.equal((await api('muskingum').post('/inbound/website-form').set('X-Inbound-Secret', 'shh').send(form)).status, 403);
+
   const sent = [];
-  svc.setEmailSender(async (p) => { sent.push(p); return true; });
+  const originalSender = svc.setEmailSender(async (p) => { sent.push(p); return true; });
   process.env.RESEND_API_KEY = 're_test';
   process.env.FORM_FROM_EMAIL = 'forms@example.test';
   try {
@@ -411,6 +417,7 @@ test('website forms land in Messages; staff replies are emailed to the visitor',
     delete process.env.RESEND_API_KEY;
     delete process.env.FORM_FROM_EMAIL;
     delete process.env.WEBSITE_FORM_SECRET;
+    svc.setEmailSender(originalSender);
   }
   assert.equal((await neff.post('/inbound/website-form').set('X-Inbound-Secret', 'shh').send({ ...form, email: 'bad' })).status, 404);
 });
