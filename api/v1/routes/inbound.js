@@ -105,6 +105,7 @@ const FACTS = {
     ['Reliable transportation', yesNo(b.reliable_transportation)],
     ['Full time Mon–Fri', yesNo(b.available_full_time_mon_fri)],
     ['Authorized to work in the US', yesNo(b.authorized_to_work_us)],
+    ['Can perform the essential functions', yesNo(b.able_to_perform_essential_functions)],
     ['Worked here before', [yesNo(b.previously_employed_here), clean(b.previous_employment_details, 300)].filter(Boolean).join(': ')],
     ['Friends or relatives here', [yesNo(b.friends_or_relatives_here), clean(b.friend_or_relative_name, 120)].filter(Boolean).join(': ')],
     ['Schedule conflicts', clean(b.schedule_conflicts, 500)],
@@ -159,6 +160,8 @@ r.post('/website-form', wrap(async (req, res) => {
     const user = internal ? null : await customerFor(company, { email, name, phone }, c);
     const userId = user ? user.id : null;
     const body = messageBody(kind, b);
+    // Serialize identical submissions so two racing copies can't both pass the duplicate check.
+    await q('SELECT pg_advisory_xact_lock(hashtext($1))', [`website-form:${company.id}:${email}:${body}`], c);
     // A resent or double-submitted form (same visitor, same text, within 10 minutes) returns the
     // first thread instead of filing a duplicate inquiry.
     const dup = await one(

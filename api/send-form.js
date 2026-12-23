@@ -206,7 +206,7 @@ const APP_FIELDS = [
   'equipment_experience', 'cdl', 'valid_drivers_license', 'reliable_transportation',
   'available_full_time_mon_fri', 'authorized_to_work_us', 'previously_employed_here',
   'previous_employment_details', 'friends_or_relatives_here', 'friend_or_relative_name',
-  'schedule_conflicts', 'request_type', 'details',
+  'schedule_conflicts', 'able_to_perform_essential_functions', 'request_type', 'details',
 ];
 
 function appInboxConfigured() {

@@ -11,6 +11,8 @@ final class PushNotifications: NSObject, ObservableObject, UNUserNotificationCen
     @Published private(set) var deviceToken: String? = nil
     /// Set when the user taps a notification that references a job.
     @Published var openedJobId: Int? = nil
+    /// Set when the user taps a message notification (e.g. a website form): opens Messages.
+    @Published var openedThreadId: Int? = nil
 
     private static let tokenKey = "push.deviceToken"
 
@@ -45,6 +47,9 @@ final class PushNotifications: NSObject, ObservableObject, UNUserNotificationCen
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo
         let jobId = (info["jobId"] as? Int) ?? (info["jobId"] as? String).flatMap(Int.init)
-        await MainActor.run { self.openedJobId = jobId }
+        let threadId = (info["threadId"] as? Int) ?? (info["threadId"] as? String).flatMap(Int.init)
+        await MainActor.run {
+            if let jobId { self.openedJobId = jobId } else if let threadId { self.openedThreadId = threadId }
+        }
     }
 }

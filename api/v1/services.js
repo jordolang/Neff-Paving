@@ -108,6 +108,7 @@ async function sendApns(devices, payload) {
     'apns-push-type': 'alert', 'apns-priority': '10',
     'content-type': 'application/json',
   };
+  const startedAt = new Date();
   const dead = [];
   await Promise.all(devices.map(async (d) => {
     const headers = { ...base, 'apns-topic': apnsTopic(d.app) };
@@ -119,7 +120,8 @@ async function sendApns(devices, payload) {
     if (out.status === 410 || (out.status === 400 && out.reason === 'BadDeviceToken')) dead.push(d.token);
     else console.error('APNs push failed:', out.status, out.reason);
   }));
-  if (dead.length) await q('DELETE FROM app.devices WHERE token = ANY($1)', [dead]).catch(() => {});
+  // Only rows not re-registered while the push was in flight.
+  if (dead.length) await q('DELETE FROM app.devices WHERE token = ANY($1) AND updated_at <= $2', [dead, startedAt]).catch(() => {});
 }
 
 async function sendPush(userIds, payload) {
@@ -130,9 +132,13 @@ async function sendPush(userIds, payload) {
   const devices = await q('SELECT user_id, token, platform, app FROM app.devices WHERE user_id = ANY($1)', [userIds]);
   if (!devices.length) return;
   const ios = apns ? devices.filter((d) => d.platform === 'ios') : [];
-  const rest = apns ? devices.filter((d) => d.platform !== 'ios') : devices;
+  let rest = apns ? devices.filter((d) => d.platform !== 'ios') : devices;
   if (ios.length) {
-    try { await sendApns(ios, payload); } catch (e) { console.error('APNs push failed:', e.message); }
+    try { await sendApns(ios, payload); } catch (e) {
+      // E.g. a malformed APNS_PRIVATE_KEY: fall back to the relay rather than drop the push.
+      console.error('APNs push failed:', e.message);
+      rest = devices;
+    }
   }
   if (url && rest.length) {
     try {

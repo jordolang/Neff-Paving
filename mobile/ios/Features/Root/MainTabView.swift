@@ -47,6 +47,9 @@ struct MainTabView: View {
                 if session.isInternal { JobDetailView(jobId: link.id) } else { PortalJobDetailView(jobId: link.id) }
             }
         }
+        .sheet(item: Binding(get: { push.openedThreadId.map(JobLink.init) }, set: { push.openedThreadId = $0?.id })) { _ in
+            NavigationStack { ThreadsView() }
+        }
     }
 }
 

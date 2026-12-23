@@ -424,7 +424,7 @@ test('website forms land in Messages; staff replies are emailed to the visitor',
 
 test('job applications and deletion requests reach staff only, with an iPhone push', async () => {
   process.env.WEBSITE_FORM_SECRET = 'shh';
-  const { privateKey } = require('crypto').generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const { privateKey, publicKey } = require('crypto').generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
   process.env.APNS_PRIVATE_KEY = privateKey.export({ type: 'pkcs8', format: 'pem' }).replace(/\n/g, '\\n');
   process.env.APNS_KEY_ID = 'KEY1234567';
   const pushes = [];
@@ -453,7 +453,11 @@ test('job applications and deletion requests reach staff only, with an iPhone pu
     assert.ok(push, 'admin iPhone got a push');
     assert.equal(push.host, 'https://api.push.apple.com');
     assert.equal(push.headers['apns-topic'], 'com.neffpaving.app');
-    assert.match(push.headers.authorization, /^bearer [\w-]+\.[\w-]+\.[\w-]+$/);
+    const [h, c, sig] = push.headers.authorization.replace(/^bearer /, '').split('.');
+    const fromB64 = (x) => Buffer.from(x.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
+    assert.ok(require('crypto').verify('sha256', Buffer.from(`${h}.${c}`), { key: publicKey, dsaEncoding: 'ieee-p1363' }, fromB64(sig)), 'JWT signature verifies');
+    assert.deepEqual(JSON.parse(fromB64(h)), { alg: 'ES256', kid: 'KEY1234567' });
+    assert.equal(JSON.parse(fromB64(c)).iss, 'RW6WZGVLVL');
     assert.equal(push.body.aps.alert.title, 'Website: Job application');
     assert.equal(push.body.threadId, th.id);
     assert.equal((await pool.query("SELECT 1 FROM app.devices WHERE token = 'dead-token'")).rowCount, 0);
