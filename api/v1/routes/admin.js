@@ -155,8 +155,10 @@ r.get('/tracking/live', need('tracking.view_live'), wrap(async (req, res) => {
 
 r.get('/tracking/:userId/trail', need('tracking.view_live'), wrap(async (req, res) => {
   const userId = intParam(req.params.userId, 'userId');
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(req.query.date || '') ? req.query.date : new Date().toISOString().slice(0, 10);
   const tz = process.env.COMPANY_TIMEZONE || 'America/New_York';
+  // Default to today in the company's time zone, not UTC: in the evening (US time) the UTC date is already tomorrow.
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(req.query.date || '') ? req.query.date
+    : new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
   const rows = await q(
     `SELECT p.latitude, p.longitude, p.recorded_at FROM app.location_points p
      JOIN app.time_entries t ON t.id = p.time_entry_id
