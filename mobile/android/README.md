@@ -53,11 +53,11 @@ flutter run --flavor neff -t lib/main_neff.dart \
   --dart-define=GOOGLE_SERVER_CLIENT_ID=XXXX.apps.googleusercontent.com
 
 # The other companies
-flutter run --flavor muskingum -t lib/main_muskingum.dart --dart-define=API_BASE_URL=https://api.example.com/api/v1
-flutter run --flavor austin    -t lib/main_austin.dart    --dart-define=API_BASE_URL=https://api.example.com/api/v1
+flutter run --flavor muskingum -t lib/main_muskingum.dart --dart-define=API_BASE_URL=https://neff-service-api.vercel.app/api/v1
+flutter run --flavor austin    -t lib/main_austin.dart    --dart-define=API_BASE_URL=https://neff-service-api.vercel.app/api/v1
 
 # Release bundles for Google Play (one per company)
-flutter build appbundle --flavor neff -t lib/main_neff.dart --dart-define=API_BASE_URL=https://api.example.com/api/v1
+flutter build appbundle --flavor neff -t lib/main_neff.dart --dart-define=API_BASE_URL=https://neff-service-api.vercel.app/api/v1
 ```
 
 | Flavor | Application id | Tenant (`X-Company`) |
@@ -66,7 +66,7 @@ flutter build appbundle --flavor neff -t lib/main_neff.dart --dart-define=API_BA
 | `muskingum` | `com.muskingummaterials.app` | `muskingum` |
 | `austin` | `com.austintrucking.app` | `austin` |
 
-`API_BASE_URL` defaults to `http://10.0.2.2:3000/api/v1`. Plain HTTP is only allowed to
+`API_BASE_URL` defaults to the hosted server, `https://neff-service-api.vercel.app/api/v1`; pass `http://10.0.2.2:3000/api/v1` to reach a local server from the emulator. Plain HTTP is only allowed to
 `10.0.2.2`/`localhost` (`res/xml/network_security_config.xml`); production must be HTTPS.
 
 Release builds are currently signed with the debug key (`android/app/build.gradle.kts`). Add an
