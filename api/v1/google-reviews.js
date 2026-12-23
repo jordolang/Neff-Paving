@@ -12,11 +12,13 @@
  * Needs GOOGLE_PLACES_API_KEY. Without it, or without a place ID, the apps show only app reviews.
  */
 
-const { q } = require('./http');
+const { q, one } = require('./http');
 
 const BASE = 'https://places.googleapis.com/v1';
 const TTL_MS = Number(process.env.GOOGLE_REVIEWS_CACHE_MS || 60 * 60 * 1000);
+const MAX_CACHED = 50;
 const cache = new Map(); // placeId -> { at, data }
+const inflight = new Map(); // placeId -> Promise, so concurrent requests share one Google call
 
 const enabled = () => Boolean(process.env.GOOGLE_PLACES_API_KEY);
 
@@ -68,9 +70,17 @@ function toReview(r, i, place) {
 }
 
 /** Rating, review count, links and up to 5 reviews for a place, cached for an hour. */
-async function fetchPlace(placeId, { fresh = false } = {}) {
+function fetchPlace(placeId, { fresh = false } = {}) {
   const hit = cache.get(placeId);
-  if (!fresh && hit && Date.now() - hit.at < TTL_MS) return hit.data;
+  if (hit && Date.now() - hit.at >= TTL_MS) cache.delete(placeId);
+  else if (!fresh && hit) return Promise.resolve(hit.data);
+  if (!fresh && inflight.has(placeId)) return inflight.get(placeId);
+  const p = loadPlace(placeId).finally(() => inflight.delete(placeId));
+  inflight.set(placeId, p);
+  return p;
+}
+
+async function loadPlace(placeId) {
   const p = await places(`/places/${encodeURIComponent(placeId)}?languageCode=en`, {
     fields: 'id,displayName,formattedAddress,rating,userRatingCount,googleMapsUri,reviews',
   });
@@ -85,15 +95,18 @@ async function fetchPlace(placeId, { fresh = false } = {}) {
     reviews: (p.reviews || []).map((r, i) => toReview(r, i, p)),
   };
   cache.set(placeId, { at: Date.now(), data });
+  // Drop the oldest entries so listings that are no longer linked don't linger.
+  while (cache.size > MAX_CACHED) cache.delete(cache.keys().next().value);
   return data;
 }
 
-const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const SUFFIXES = /\b(llc|inc|co|corp|company|ltd)\b\.?/g;
+const norm = (s) => String(s || '').toLowerCase().replace(SUFFIXES, '').replace(/[^a-z0-9]/g, '');
 
 /**
- * Find a company's listing by name (and city/phone when known). Only a result whose name
- * contains the company's name, or whose phone matches, is accepted, so a nearby business
- * is never picked by mistake.
+ * Find a company's listing by name (and city/phone when known). Only a result whose phone
+ * matches the company's, or whose name is the company's name (ignoring LLC/Inc), is accepted,
+ * so a similarly named business is never picked by mistake.
  */
 async function findPlaceId(company) {
   const addr = company.address || {};
@@ -104,16 +117,21 @@ async function findPlaceId(company) {
     fields: 'places.id,places.displayName,places.formattedAddress,places.nationalPhoneNumber',
   });
   const phone = String(company.phone || '').replace(/\D/g, '').slice(-10);
-  const match = found.find((p) => norm(p.displayName && p.displayName.text).includes(norm(company.name))
-    || (phone && String(p.nationalPhoneNumber || '').replace(/\D/g, '').slice(-10) === phone));
+  const phoneOf = (p) => String(p.nationalPhoneNumber || '').replace(/\D/g, '').slice(-10);
+  const match = (phone && found.find((p) => phoneOf(p) === phone))
+    || found.find((p) => norm(p.displayName && p.displayName.text) === norm(company.name));
   return match ? match.id : null;
 }
 
 /** The company's Google listing, or null when Google reviews aren't set up or can't be reached. */
 async function forCompany(company, log = console) {
-  if (!enabled() || !company.google_place_id) return null;
+  if (!enabled()) return null;
   try {
-    return await fetchPlace(company.google_place_id);
+    // Read the place ID fresh: the company cache is per instance, so a link or unlink made
+    // on another instance would otherwise go unseen there.
+    const row = await one('SELECT google_place_id FROM app.companies WHERE id = $1', [company.id]);
+    if (!row || !row.google_place_id) return null;
+    return await fetchPlace(row.google_place_id);
   } catch (err) {
     log.error(`[google-reviews] ${company.key}: ${err.message}`);
     return null;

@@ -554,6 +554,7 @@ test('reviews tab shows Google Business Profile reviews next to app reviews', as
     if (u.endsWith('/places:searchText')) {
       return json(200, { places: [
         { id: 'ChIJsomeoneElse0001', displayName: { text: 'Other Asphalt Co' }, nationalPhoneNumber: '(740) 555-0000' },
+        { id: 'ChIJsimilarName0001', displayName: { text: 'Neff Paving Supply' }, nationalPhoneNumber: '(614) 555-0101' },
         { id: PLACE, displayName: { text: 'Neff Paving LLC' }, nationalPhoneNumber: '(740) 453-3063' },
       ] });
     }
@@ -577,6 +578,8 @@ test('reviews tab shows Google Business Profile reviews next to app reviews', as
     // Without an API key nothing changes and Google is never called.
     delete process.env.GOOGLE_PLACES_API_KEY;
     const before = await neff.get('/reviews', t);
+    assert.equal(before.status, 200);
+    assert.equal(before.body.data.length, 1, 'the app review is still listed');
     assert.ok(before.body.data.every((r) => r.source === 'app'));
     assert.equal((await neff.put('/admin/reviews/google', S.admin).send({})).status, 503);
     assert.equal(calls.length, 0);
@@ -608,8 +611,16 @@ test('reviews tab shows Google Business Profile reviews next to app reviews', as
 
     // Cached: a second read doesn't call Google again.
     const n = calls.length;
-    await neff.get('/reviews', t);
+    const again = await neff.get('/reviews', t);
+    assert.equal(again.status, 200);
+    assert.equal(again.body.data.filter((r) => r.source === 'google').length, 2);
     assert.equal(calls.length, n);
+
+    // Concurrent cold reads share one Google call.
+    require('../v1/google-reviews')._cache.clear();
+    const m0 = calls.length;
+    await Promise.all([neff.get('/reviews', t), neff.get('/reviews/summary', t)]);
+    assert.equal(calls.length, m0 + 1);
 
     // Other companies don't see Neff's Google reviews.
     const m = await api('muskingum').get('/reviews', t);

@@ -646,7 +646,7 @@ r.get('/reviews', need('reviews.manage'), wrap(async (req, res) => {
 r.get('/reviews/google', need('reviews.manage'), wrap(async (req, res) => {
   ok(res, {
     configured: googleReviews.enabled(),
-    placeId: req.company.google_place_id || null,
+    placeId: (await one('SELECT google_place_id FROM app.companies WHERE id = $1', [req.company.id])).google_place_id,
     listing: googleReviews.summary(await googleReviews.forCompany(req.company)),
   });
 }));
@@ -666,6 +666,7 @@ r.put('/reviews/google', need('reviews.manage'), wrap(async (req, res) => {
     listing = await googleReviews.connect(req.company, placeId);
   } catch (err) {
     if (err.status === 400 || err.status === 404) throw badRequest('Google has no listing with that place ID');
+    console.error(`[google-reviews] link ${req.company.key}: ${err.message}`);
     throw new H.ApiError(502, 'upstream_error', 'Could not reach Google');
   }
   if (!listing) throw notFound(`No Google listing named "${req.company.name}" was found; pass its placeId`);
