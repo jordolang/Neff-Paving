@@ -47,10 +47,18 @@ function apnsRequest(host, deviceToken, headers, body) {
   return new Promise((resolve) => {
     let client;
     try { client = http2.connect(host); } catch (e) { resolve({ status: 0, reason: e.message }); return; }
-    const done = (out) => { try { client.close(); } catch { /* already closed */ } resolve(out); };
-    client.on('error', (e) => done({ status: 0, reason: e.message }));
-    client.setTimeout(10000, () => done({ status: 0, reason: 'timeout' }));
-    const req = client.request({ ':method': 'POST', ':path': `/3/device/${deviceToken}`, ...headers });
+    let req = null; let settled = false;
+    const done = (out, abort = false) => {
+      if (settled) return;
+      settled = true;
+      // A stalled or failed request is cancelled and its session destroyed, not closed gracefully.
+      if (abort) { try { req?.close(http2.constants.NGHTTP2_CANCEL); } catch { /* gone */ } client.destroy(); }
+      else { try { client.close(); } catch { /* already closed */ } }
+      resolve(out);
+    };
+    client.on('error', (e) => done({ status: 0, reason: e.message }, true));
+    client.setTimeout(10000, () => done({ status: 0, reason: 'timeout' }, true));
+    req = client.request({ ':method': 'POST', ':path': `/3/device/${deviceToken}`, ...headers });
     let status = 0; let data = '';
     req.on('response', (h) => { status = h[':status']; });
     req.setEncoding('utf8');
@@ -60,7 +68,7 @@ function apnsRequest(host, deviceToken, headers, body) {
       try { reason = data ? JSON.parse(data).reason || '' : ''; } catch { reason = data.slice(0, 100); }
       done({ status, reason });
     });
-    req.on('error', (e) => done({ status: 0, reason: e.message }));
+    req.on('error', (e) => done({ status: 0, reason: e.message }, true));
     req.end(body);
   });
 }
@@ -68,19 +76,41 @@ let apnsTransport = apnsRequest;
 /** Tests swap the transport; returns the previous one. */
 function setApnsTransport(fn) { const prev = apnsTransport; apnsTransport = fn || apnsRequest; return prev; }
 
-async function sendApns(devices, payload) {
-  const body = JSON.stringify({
-    aps: { alert: { title: payload.title, body: payload.body || '' }, sound: 'default' },
+/** Bundle id per company app (mobile/ios/project.yml); a token only accepts its own app's topic. */
+const APNS_TOPICS = { neff: 'com.neffpaving.app', muskingum: 'com.muskingummaterials.app', austin: 'com.austintrucking.app' };
+const apnsTopic = (app) => (!app || app === 'neff') && process.env.APNS_BUNDLE_ID
+  ? process.env.APNS_BUNDLE_ID
+  : (Object.hasOwn(APNS_TOPICS, app || 'neff') ? APNS_TOPICS[app || 'neff'] : APNS_TOPICS.neff);
+
+const APNS_MAX_BYTES = 4096;
+/** The alert JSON, with title and body trimmed until it fits Apple's 4 KB payload limit. */
+function apnsBody(payload) {
+  const build = (title, body) => JSON.stringify({
+    aps: { alert: { title, body }, sound: 'default' },
     type: payload.type, ...(payload.data || {}),
   });
-  const headers = {
+  let title = String(payload.title || '').slice(0, 200);
+  let body = String(payload.body || '');
+  let json = build(title, body);
+  while (Buffer.byteLength(json) > APNS_MAX_BYTES && body.length) {
+    body = body.slice(0, Math.max(0, Math.floor(body.length * 0.8) - 1)) + (body.length > 1 ? '…' : '');
+    if (body === '…') body = '';
+    json = build(title, body);
+  }
+  if (Buffer.byteLength(json) > APNS_MAX_BYTES) json = build(title.slice(0, 60), '');
+  return json;
+}
+
+async function sendApns(devices, payload) {
+  const body = apnsBody(payload);
+  const base = {
     authorization: `bearer ${apnsToken()}`,
-    'apns-topic': process.env.APNS_BUNDLE_ID || 'com.neffpaving.app',
     'apns-push-type': 'alert', 'apns-priority': '10',
     'content-type': 'application/json',
   };
   const dead = [];
   await Promise.all(devices.map(async (d) => {
+    const headers = { ...base, 'apns-topic': apnsTopic(d.app) };
     // TestFlight and App Store builds use production; Xcode installs use the sandbox. A token
     // the production host rejects as a bad token is retried once on the sandbox.
     let out = await apnsTransport(APNS_HOSTS.production, d.token, headers, body);
@@ -97,7 +127,7 @@ async function sendPush(userIds, payload) {
   const url = process.env.PUSH_WEBHOOK_URL;
   const apns = apnsConfigured();
   if (!url && !apns) return;
-  const devices = await q('SELECT user_id, token, platform FROM app.devices WHERE user_id = ANY($1)', [userIds]);
+  const devices = await q('SELECT user_id, token, platform, app FROM app.devices WHERE user_id = ANY($1)', [userIds]);
   if (!devices.length) return;
   const ios = apns ? devices.filter((d) => d.platform === 'ios') : [];
   const rest = apns ? devices.filter((d) => d.platform !== 'ios') : devices;
@@ -366,5 +396,5 @@ module.exports = {
   notify, usersWithRoles, adminIds, audit, upload, uploadedPath, mediaKind, UPLOAD_DIR, uploadHeaders, MEDIA_TYPES,
   encrypt, decrypt, verifyGoogle, setGoogleVerifier, JOB_SELECT, assignedPredicate,
   loadInternalJob, loadCustomerJob, CUSTOMER_VISIBLE_MEDIA, sendEmail, emailConfigured, setEmailSender,
-  sendPush, setApnsTransport,
+  sendPush, setApnsTransport, apnsBody,
 };

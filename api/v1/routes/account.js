@@ -157,9 +157,10 @@ auth.post('/device', C.authenticate, wrap(async (req, res) => {
   required(req.body, ['token', 'platform']);
   H.oneOf(req.body.platform, ['ios', 'android'], 'platform');
   await q(
-    `INSERT INTO app.devices (user_id, token, platform) VALUES ($1, $2, $3)
-     ON CONFLICT (token) DO UPDATE SET user_id = EXCLUDED.user_id, platform = EXCLUDED.platform, updated_at = now()`,
-    [req.auth.user.id, req.body.token, req.body.platform],
+    `INSERT INTO app.devices (user_id, token, platform, app) VALUES ($1, $2, $3, $4)
+     ON CONFLICT (token) DO UPDATE SET user_id = EXCLUDED.user_id, platform = EXCLUDED.platform,
+       app = EXCLUDED.app, updated_at = now()`,
+    [req.auth.user.id, req.body.token, req.body.platform, req.company.key],
   );
   ok(res, { ok: true });
 }));

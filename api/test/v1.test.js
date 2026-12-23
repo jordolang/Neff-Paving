@@ -457,6 +457,12 @@ test('job applications and deletion requests reach staff only, with an iPhone pu
     assert.equal(push.body.aps.alert.title, 'Website: Job application');
     assert.equal(push.body.threadId, th.id);
     assert.equal((await pool.query("SELECT 1 FROM app.devices WHERE token = 'dead-token'")).rowCount, 0);
+    assert.equal((await pool.query("SELECT app FROM app.devices WHERE token = 'admin-phone'")).rows[0].app, 'neff');
+
+    // A long alert is trimmed to Apple's 4 KB limit, keeping its routing data.
+    const big = svc.apnsBody({ type: 'review', title: 'Review reply', body: 'é'.repeat(6000), data: { jobId: 7 } });
+    assert.ok(Buffer.byteLength(big) <= 4096);
+    assert.equal(JSON.parse(big).jobId, 7);
 
     for (const form of ['constructor', '__proto__', 'toString']) {
       assert.equal((await neff.post('/inbound/website-form').set('X-Inbound-Secret', 'shh').send({ form, name: 'X', email: 'x@example.test' })).status, 400);

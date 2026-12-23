@@ -214,6 +214,15 @@ describe('/api/send-form → app Messages', () => {
     expect(sent).toEqual({ form: 'careers', name: 'Pat', email: 'p@example.com', position: 'CDL Driver', cdl: 'Yes' })
   })
 
+  it('fails a job application whose email failed, even if the app got its copy', async () => {
+    global.fetch
+      .mockResolvedValueOnce({ ok: false, status: 422, text: async () => 'nope' })
+      .mockResolvedValueOnce({ ok: true, text: async () => '' })
+    const res = mockRes()
+    await handler(post({ form: 'careers', name: 'Pat', email: 'p@example.com' }), res)
+    expect(res.statusCode).toBe(502)
+  })
+
   it('copies a data deletion request into the app', async () => {
     const res = mockRes()
     await handler(post({ form: 'delete-my-data', name: 'Pat', email: 'p@example.com', request_type: 'Delete', details: 'Please' }), res)

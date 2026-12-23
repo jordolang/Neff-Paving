@@ -153,7 +153,10 @@ module.exports = async function handler(req, res) {
   const emailed = apiKey ? await sendEmail(apiKey, payload) : { ok: false };
   const inApp = APP_FORMS.has(body.form) ? await forwardToApp(body) : false;
 
-  if (emailed.ok || inApp) {
+  // A job application's app copy leaves out the resume, date of birth and address, so only
+  // the office email holds it whole: it must have been emailed to count as received.
+  const delivered = body.form === 'careers' ? emailed.ok : (emailed.ok || inApp);
+  if (delivered) {
     return res.status(200).json({ ok: true, id: emailed.id, app: inApp });
   }
   return res.status(502).json({ ok: false, error: 'Could not send the message' });

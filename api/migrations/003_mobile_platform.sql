@@ -92,6 +92,8 @@ CREATE TABLE IF NOT EXISTS devices (
     platform VARCHAR(10) NOT NULL CHECK (platform IN ('ios','android')),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- Which company's app registered the token (picks the APNs topic); NULL = Neff.
+ALTER TABLE devices ADD COLUMN IF NOT EXISTS app VARCHAR(20);
 
 -- ── Crews, jobs, field work ────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS crews (
