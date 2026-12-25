@@ -190,6 +190,8 @@ CREATE TABLE IF NOT EXISTS estimates (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- The area a website visitor outlined on the estimate form's map: {center: {lat, lng}, outline: [[lat, lng], ...]}.
+ALTER TABLE estimates ADD COLUMN IF NOT EXISTS site_map JSONB;
 DO $$ BEGIN
     ALTER TABLE media ADD CONSTRAINT media_estimate_fk FOREIGN KEY (estimate_id) REFERENCES estimates(id) ON DELETE CASCADE;
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;

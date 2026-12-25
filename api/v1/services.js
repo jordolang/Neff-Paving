@@ -283,6 +283,24 @@ const upload = {
 };
 
 const uploadedPath = (file) => file.storedUrl || `/uploads/${file.filename}`;
+
+/**
+ * Store an image that arrived as bytes rather than a multipart upload (the website estimate
+ * form's map screenshot) where uploads go, and return its stored path.
+ */
+async function storeImage(buffer, mimetype) {
+  if (!['image/jpeg', 'image/png'].includes(mimetype)) throw badRequest('Only JPEG or PNG images can be stored');
+  const file = { buffer, mimetype };
+  if (useSupabase) {
+    await putObject(file);
+  } else {
+    if (process.env.VERCEL) throw new ApiError(503, 'server_error', 'Photo storage is not set up yet.');
+    file.filename = storedName(file);
+    // New file only (wx), readable by this server alone: never overwrite or expose another upload.
+    await fs.promises.writeFile(path.join(UPLOAD_DIR, file.filename), buffer, { flag: 'wx', mode: 0o600 });
+  }
+  return uploadedPath(file);
+}
 const mediaKind = (file) => (file.mimetype.startsWith('video/') ? 'video' : 'photo');
 
 // ── Field encryption (bank numbers) ────────────────────────────────────────
@@ -399,7 +417,7 @@ async function sendEmail({ to, subject, text, replyTo }) {
 const setEmailSender = (fn) => { const prev = emailSender; emailSender = fn; return prev; };
 
 module.exports = {
-  notify, usersWithRoles, adminIds, audit, upload, uploadedPath, mediaKind, UPLOAD_DIR, uploadHeaders, MEDIA_TYPES,
+  notify, usersWithRoles, adminIds, audit, upload, uploadedPath, storeImage, mediaKind, UPLOAD_DIR, uploadHeaders, MEDIA_TYPES,
   encrypt, decrypt, verifyGoogle, setGoogleVerifier, JOB_SELECT, assignedPredicate,
   loadInternalJob, loadCustomerJob, CUSTOMER_VISIBLE_MEDIA, sendEmail, emailConfigured, setEmailSender,
   sendPush, setApnsTransport, apnsBody,

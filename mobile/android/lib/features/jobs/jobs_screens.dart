@@ -7,6 +7,8 @@ import '../../core/models.dart';
 import '../../core/money.dart';
 import '../../core/permissions.dart';
 import '../../core/session.dart';
+import '../../services/launchers.dart';
+import '../../ui/map_widgets.dart';
 import '../../ui/widgets.dart';
 import '../portal/portal_screens.dart' show LineItemsTable, serviceTypes;
 import 'job_widgets.dart';
@@ -810,7 +812,22 @@ class _EstimateEditorState extends ConsumerState<EstimateEditor> {
         ),
         if (e.squareFeet != null) InfoRow(Icons.square_foot, 'Square feet', e.squareFeet!),
         if (e.preferredDate != null) InfoRow(Icons.event, 'Customer preferred date', fmtApiDate(e.preferredDate)),
-        if (e.media.isNotEmpty) ...[const SectionHeader('Customer photos'), MediaGrid(media: e.media)],
+        if (e.siteMap != null) ...[
+          const SectionHeader('Map from the website'),
+          SiteOutlineMap(siteMap: e.siteMap!),
+          if (!e.siteMap!.hasOutline)
+            const ListTile(dense: true, title: Text("The customer found their property but didn't outline an area.")),
+          ListTile(
+            leading: const Icon(Icons.map_outlined),
+            title: const Text('Open in Google Maps'),
+            onTap: () => Launchers.openUrl(e.siteMap!.mapsUrl ??
+                'https://www.google.com/maps/search/?api=1&query=${e.siteMap!.latitude},${e.siteMap!.longitude}'),
+          ),
+        ],
+        if (e.media.isNotEmpty) ...[
+          SectionHeader(e.siteMap == null ? 'Customer photos' : 'Photos and map screenshot'),
+          MediaGrid(media: e.media),
+        ],
         SectionHeader('Line items',
             trailing: _editable ? TextButton.icon(onPressed: _editItem, icon: const Icon(Icons.add), label: const Text('Add')) : null),
         if (_items.isEmpty) const EmptyState(message: 'Add line items to price this job.', icon: Icons.list_alt),

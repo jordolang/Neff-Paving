@@ -79,6 +79,66 @@ const FORM_KINDS = {
 
 const yesNo = (v) => clean(v, 40);
 
+// ── The estimate form's map ──────────────────────────────────────────────
+const MAX_OUTLINE_POINTS = 200;
+// The API's JSON body limit is 2 MB; base64 inflates by 4/3.
+const MAX_MAP_IMAGE_BYTES = 1400 * 1024;
+
+const lat = (v) => { const n = Number(v); return Number.isFinite(n) && n >= -90 && n <= 90 ? n : null; };
+const lng = (v) => { const n = Number(v); return Number.isFinite(n) && n >= -180 && n <= 180 ? n : null; };
+const round6 = (n) => Math.round(n * 1e6) / 1e6;
+
+/** Arrays and objects may arrive as JSON text (form fields) or as JSON values. */
+function jsonish(v) {
+  if (typeof v !== 'string') return v;
+  if (v.length > 20000) return null;
+  try { return JSON.parse(v); } catch { return null; }
+}
+
+/** The outlined area's corners as [[lat, lng], ...], or [] when none or malformed. */
+function parseOutline(v) {
+  const pts = jsonish(v);
+  if (!Array.isArray(pts) || pts.length < 3 || pts.length > MAX_OUTLINE_POINTS) return [];
+  const out = [];
+  for (const p of pts) {
+    const a = Array.isArray(p) ? lat(p[0]) : p && typeof p === 'object' ? lat(p.lat) : null;
+    const b = Array.isArray(p) ? lng(p[1]) : p && typeof p === 'object' ? lng(p.lng ?? p.lon) : null;
+    if (a === null || b === null) return [];
+    out.push([round6(a), round6(b)]);
+  }
+  return out;
+}
+
+/** Where the map was looking ({lat, lng}), from an object or "lat,lng". */
+function parseCenter(v) {
+  let c = jsonish(v);
+  if (typeof v === 'string' && c === null) c = v.split(',');
+  const a = Array.isArray(c) ? lat(c[0]) : c && typeof c === 'object' ? lat(c.lat) : null;
+  const b = Array.isArray(c) ? lng(c[1]) : c && typeof c === 'object' ? lng(c.lng ?? c.lon) : null;
+  return a === null || b === null ? null : { lat: round6(a), lng: round6(b) };
+}
+
+function parseSiteMap(b) {
+  const outline = parseOutline(b.map_outline);
+  const center = parseCenter(b.map_center);
+  if (!outline.length && !center) return null;
+  return { ...(center ? { center } : {}), outline };
+}
+
+/** The map screenshot: a JPEG or PNG data URL, checked by its leading bytes, not its label. */
+function parseMapImage(v) {
+  if (typeof v !== 'string') return null;
+  const m = /^data:image\/(jpeg|png);base64,([A-Za-z0-9+/=]+)$/.exec(v.length <= MAX_MAP_IMAGE_BYTES * 1.4 ? v : '');
+  if (!m) return null;
+  const buffer = Buffer.from(m[2], 'base64');
+  if (!buffer.length || buffer.length > MAX_MAP_IMAGE_BYTES) return null;
+  const isJpeg = buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  const isPng = buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  if (isJpeg) return { buffer, mimetype: 'image/jpeg' };
+  if (isPng) return { buffer, mimetype: 'image/png' };
+  return null;
+}
+
 /**
  * What the app copy shows, per form. Job applications leave out the date of birth and the
  * street address: those stay in the office email (with the resume), not on every staff phone.
@@ -91,6 +151,8 @@ const FACTS = {
     ['Project type', clean(b.project_type, 100)],
     ['Address', clean(b.address, 300)],
     ['Measured area', clean(b.area_sqft, 20) && `${clean(b.area_sqft, 20)} sq ft`],
+    ['Map', (S.siteMap(parseSiteMap(b)) || {}).mapsUrl],
+    ['Map screenshot', parseMapImage(b.map_image) ? 'on the estimate request' : ''],
   ],
   careers: (b) => [
     ['Position', clean(b.position, 100)],
@@ -154,6 +216,8 @@ r.post('/website-form', wrap(async (req, res) => {
   const staff = await svc.usersWithRoles(company.id, FORM_KINDS[kind].staffRoles);
 
   const { internal } = FORM_KINDS[kind];
+  const siteMap = kind === 'estimate' ? parseSiteMap(b) : null;
+  const mapImage = kind === 'estimate' ? parseMapImage(b.map_image) : null;
 
   const out = await H.tx(async (c) => {
     // Applicants and deletion requesters get no account: their thread is staff-only.
@@ -174,11 +238,11 @@ r.post('/website-form', wrap(async (req, res) => {
     if (kind === 'estimate') {
       const sq = Number(clean(b.area_sqft, 20));
       const est = await one(
-        `INSERT INTO app.estimates (company_id, customer_id, service_type, description, service_address, square_feet, notes)
-         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+        `INSERT INTO app.estimates (company_id, customer_id, service_type, description, service_address, square_feet, notes, site_map)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
         [company.id, userId, clean(b.project_type, 100) || 'Estimate request', clean(b.notes),
           S.address({ line1: clean(b.address, 200) }), Number.isFinite(sq) && sq > 0 && sq < 1e9 ? sq.toFixed(2) : null,
-          'Requested on the website estimate form'], c,
+          'Requested on the website estimate form', siteMap], c,
       );
       estimateId = est.id;
     }
@@ -198,6 +262,21 @@ r.post('/website-form', wrap(async (req, res) => {
   });
 
   if (out.duplicate) return ok(res, { threadId: out.threadId, estimateId: null, customerId: out.userId, duplicate: true });
+  // The screenshot of the outlined area goes on the estimate request with the visitor's photos.
+  // Storage is outside the transaction: a storage outage must not lose the inquiry itself.
+  if (out.estimateId && mapImage) {
+    try {
+      const url = await svc.storeImage(mapImage.buffer, mapImage.mimetype);
+      const at = S.siteMap(siteMap);
+      await q(
+        `INSERT INTO app.media (company_id, estimate_id, kind, url, caption, uploaded_by, latitude, longitude)
+         VALUES ($1, $2, 'photo', $3, $4, $5, $6, $7)`,
+        [company.id, out.estimateId, url, 'Area outlined on the website map', out.userId, at ? at.latitude : null, at ? at.longitude : null],
+      );
+    } catch (e) {
+      console.error('[inbound] map screenshot not stored:', e.message);
+    }
+  }
   // The inquiry is saved; a failed notification or audit write must not report it as lost.
   try {
     const recipients = staff.filter((id) => id !== out.userId);
@@ -216,4 +295,4 @@ r.post('/website-form', wrap(async (req, res) => {
   ok(res, { threadId: out.threadId, estimateId: out.estimateId, customerId: out.userId }, 201);
 }));
 
-module.exports = { router: r, messageBody };
+module.exports = { router: r, messageBody, parseSiteMap, parseMapImage };

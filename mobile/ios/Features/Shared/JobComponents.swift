@@ -109,6 +109,69 @@ struct JobLocationSection: View {
     }
 }
 
+/// The area a customer outlined on the website's estimate map, drawn over satellite imagery,
+/// with the spot handed to Apple or Google Maps.
+struct EstimateSiteMapSection: View {
+    let siteMap: SiteMap
+    var title: String = "Estimate site"
+    var address: Address? = nil
+    var squareFeet: String? = nil
+    @State private var position: MapCameraPosition = .automatic
+
+    private var center: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: siteMap.latitude, longitude: siteMap.longitude) }
+    private var corners: [CLLocationCoordinate2D] {
+        (siteMap.outline ?? []).map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
+    }
+
+    var body: some View {
+        Section("Map From the Website") {
+            Map(position: $position) {
+                if corners.count >= 3 {
+                    MapPolygon(coordinates: corners)
+                        .foregroundStyle(Theme.current.primary.opacity(0.3))
+                        .stroke(Theme.current.primary, lineWidth: 3)
+                } else {
+                    Marker(title, systemImage: "mappin", coordinate: center).tint(Theme.current.primary)
+                }
+            }
+            .mapStyle(.hybrid)
+            .frame(height: 240)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
+            if corners.count >= 3 {
+                Label(squareFeet.map { "Outlined area: about \($0) sq ft" } ?? "Outlined area", systemImage: "square.dashed")
+                    .font(.subheadline)
+            } else {
+                Text("The customer found their property but didn't outline an area.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            HStack {
+                Button { NavigationHandoff.navigate(title: title, address: address, latitude: siteMap.latitude, longitude: siteMap.longitude, using: .apple) } label: {
+                    Label("Apple Maps", systemImage: "car.fill")
+                }
+                Spacer()
+                Button { NavigationHandoff.navigate(title: title, address: address, latitude: siteMap.latitude, longitude: siteMap.longitude, using: .google) } label: {
+                    Label("Google Maps", systemImage: "location.north.line.fill")
+                }
+            }
+            .buttonStyle(.borderless)
+        }
+        .task(id: siteMap) { position = .region(region) }
+    }
+
+    /// Frames the whole outline with some margin, or 150 m around the pin.
+    private var region: MKCoordinateRegion {
+        guard corners.count >= 3 else {
+            return MKCoordinateRegion(center: center, latitudinalMeters: 150, longitudinalMeters: 150)
+        }
+        let lats = corners.map(\.latitude), lngs = corners.map(\.longitude)
+        let mid = CLLocationCoordinate2D(latitude: (lats.min()! + lats.max()!) / 2, longitude: (lngs.min()! + lngs.max()!) / 2)
+        let span = MKCoordinateSpan(latitudeDelta: max((lats.max()! - lats.min()!) * 1.6, 0.0008),
+                                    longitudeDelta: max((lngs.max()! - lngs.min()!) * 1.6, 0.0008))
+        return MKCoordinateRegion(center: mid, span: span)
+    }
+}
+
 /// Full-screen map + navigation for a job ("Navigation Map for each account").
 struct JobMapView: View {
     let job: Job

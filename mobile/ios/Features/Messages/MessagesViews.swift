@@ -389,7 +389,8 @@ struct MessageBubble: View {
             if isMine { Spacer(minLength: 40) }
             VStack(alignment: isMine ? .trailing : .leading, spacing: 2) {
                 if !isMine, let sender = message.sender { Text(sender.name).font(.caption2).foregroundStyle(.secondary) }
-                Text(message.body)
+                Text(Self.linked(message.body))
+                    .tint(isMine ? Theme.current.onPrimary : Theme.current.primary)
                     .padding(10)
                     .background(isMine ? Theme.current.primary : Color.secondary.opacity(0.2), in: RoundedRectangle(cornerRadius: 14))
                     .foregroundStyle(isMine ? Theme.current.onPrimary : .primary)
@@ -397,6 +398,20 @@ struct MessageBubble: View {
             }
             if !isMine { Spacer(minLength: 40) }
         }
+    }
+
+    /// The body with web links tappable (e.g. the map link on a website estimate request).
+    static func linked(_ body: String) -> AttributedString {
+        var text = AttributedString(body)
+        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return text }
+        for match in detector.matches(in: body, range: NSRange(body.startIndex..., in: body)) {
+            guard let url = match.url, ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+                  let r = Range(match.range, in: body),
+                  let lower = AttributedString.Index(r.lowerBound, within: text),
+                  let upper = AttributedString.Index(r.upperBound, within: text) else { continue }
+            text[lower..<upper].link = url
+        }
+        return text
     }
 }
 

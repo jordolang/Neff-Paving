@@ -110,7 +110,11 @@ admins via `PUT /admin/roles/:key`.
   "squareFeet": "1200", "lineItems": [{ "description": "…", "quantity": "1", "unitPrice": "100.00", "total": "100.00" }],
   "total": "4200.00", "validUntil": "2026-12-31", "notes": "…",
   "customerName": "Jo Smith", "estimator": { "id": 5, "name": "…" } | null,
-  "media": [Media], "createdAt": "…" }
+  "media": [Media], "createdAt": "…",
+  // From the website estimate form's map, else null. outline is [] when the visitor found their
+  // property but drew nothing. The map screenshot is a photo in media.
+  "siteMap": { "latitude": 39.94, "longitude": -82.01, "outline": [{ "latitude": …, "longitude": … }],
+               "mapsUrl": "https://www.google.com/maps/search/?api=1&query=39.940000,-82.010000" } | null }
 
 // Invoice
 { "id": 21, "number": "NP-2026-0021", "customerId": 3, "jobId": 12,

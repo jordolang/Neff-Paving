@@ -494,16 +494,28 @@
 
             const subject = "New estimate request — " + data.name;
 
+            // The outline, where the map was looking and a screenshot of it travel with the
+            // request (not in `data`, so the email fallback link stays short).
+            let mapData = {};
+            try {
+                btn.textContent = "Capturing your map…";
+                mapData = await collectMapData();
+            } catch (err) {
+                mapData = {};
+            }
+            btn.textContent = "Sending…";
+
             try {
                 const res = await fetch("/api/send-form", {
                     method: "POST",
                     headers: { "Content-Type": "application/json", "Accept": "application/json" },
-                    body: JSON.stringify({ form: "estimate", ...data }),
+                    body: JSON.stringify({ form: "estimate", ...data, ...mapData }),
                 });
                 const out = await res.json().catch(() => ({}));
                 if (res.ok && out.ok === true) {
                     showStatus("Thank you! Your estimate request has been sent. We'll be in touch to schedule your on-site estimate.", true);
                     form.reset();
+                    resetMap();
                 } else {
                     showSendFailure(subject, data);
                 }
@@ -523,7 +535,12 @@
            request for our estimators. No measurements or pricing are shown
            on the page.
            ================================================================= */
-        let map, drawnItems, activeDraw = null, polygonArea = 0;
+        let map, imageryLayer, drawnItems, activeDraw = null, polygonArea = 0, searched = false;
+
+        const IMAGERY_URL = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
+        const TILE = 256;
+        const SHOT_MAX_W = 1200;          // keeps the JPEG well under the app's upload cap
+        const SHOT_MAX_BYTES = 1300 * 1024;
 
         const DRAW_STYLE = { color: "#f5a524", weight: 3, fillColor: "#f5a524", fillOpacity: 0.25 };
 
@@ -575,7 +592,7 @@
                 .setView([MAP_DEFAULT.lat, MAP_DEFAULT.lng], MAP_DEFAULT.zoom);
 
             // Free Esri World Imagery (satellite) basemap.
-            L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
+            imageryLayer = L.tileLayer(IMAGERY_URL, {
                 maxZoom: 21, attribution: "Imagery © Esri, Maxar, Earthstar Geographics",
             }).addTo(map);
             // Light street label overlay for orientation.
@@ -653,6 +670,127 @@
             el("hidden-area").value = polygonArea > 0 ? String(Math.round(polygonArea)) : "";
         }
 
+        /* ---------------------------------------------------------------
+           Map data for the request: the outline's corners, where the map
+           was looking, and a screenshot of the outline on the imagery.
+           --------------------------------------------------------------- */
+        function outlineLatLngs() {
+            let pts = [];
+            drawnItems && drawnItems.eachLayer((layer) => {
+                const ll = layer.getLatLngs ? layer.getLatLngs()[0] : null;
+                if (ll && ll.length >= 3 && !pts.length) pts = ll;
+            });
+            return pts;
+        }
+
+        const round6 = (n) => Math.round(n * 1e6) / 1e6;
+
+        // Resolves once the visible imagery finishes loading (or after a short wait).
+        function waitForTiles(ms) {
+            return new Promise((resolve) => {
+                if (!imageryLayer || !imageryLayer.isLoading()) return resolve();
+                imageryLayer.once("load", resolve);
+                setTimeout(resolve, ms);
+            });
+        }
+
+        // Loads one imagery tile for the canvas. The visible map's tiles can't be read back
+        // (they aren't CORS-loaded), so the screenshot fetches its own copies.
+        function loadTile(z, x, y) {
+            return new Promise((resolve) => {
+                const img = new Image();
+                img.crossOrigin = "anonymous";
+                img.onload = () => resolve(img);
+                img.onerror = () => resolve(null);
+                img.src = IMAGERY_URL.replace("{z}", z).replace("{y}", y).replace("{x}", x);
+            });
+        }
+
+        // Draws the current view (imagery + outline) onto a canvas and returns a JPEG data URL.
+        async function captureMap(pts) {
+            const size = map.getSize();
+            const z = Math.round(map.getZoom());
+            const origin = map.getPixelBounds().min;           // world pixel at the container's top-left
+            const scale = Math.min(1, SHOT_MAX_W / size.x);
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.round(size.x * scale);
+            canvas.height = Math.round(size.y * scale);
+            const ctx = canvas.getContext("2d");
+            ctx.scale(scale, scale);
+            ctx.fillStyle = "#20242a";
+            ctx.fillRect(0, 0, size.x, size.y);
+
+            const max = Math.pow(2, z);
+            const x0 = Math.floor(origin.x / TILE), x1 = Math.floor((origin.x + size.x) / TILE);
+            const y0 = Math.floor(origin.y / TILE), y1 = Math.floor((origin.y + size.y) / TILE);
+            const jobs = [];
+            for (let tx = x0; tx <= x1; tx++) {
+                for (let ty = y0; ty <= y1; ty++) {
+                    if (ty < 0 || ty >= max) continue;
+                    const wx = ((tx % max) + max) % max;
+                    jobs.push(loadTile(z, wx, ty).then((img) => ({ img, tx, ty })));
+                }
+            }
+            for (const { img, tx, ty } of await Promise.all(jobs)) {
+                if (img) ctx.drawImage(img, tx * TILE - origin.x, ty * TILE - origin.y, TILE, TILE);
+            }
+
+            if (pts.length) {
+                ctx.beginPath();
+                pts.forEach((p, i) => {
+                    const c = map.latLngToContainerPoint(p);
+                    i ? ctx.lineTo(c.x, c.y) : ctx.moveTo(c.x, c.y);
+                });
+                ctx.closePath();
+                ctx.fillStyle = "rgba(245,165,36,0.25)";
+                ctx.fill();
+                ctx.lineWidth = 3;
+                ctx.strokeStyle = "#f5a524";
+                ctx.stroke();
+            }
+
+            let url;
+            try {
+                url = canvas.toDataURL("image/jpeg", 0.82);
+            } catch (err) {
+                return null;   // imagery refused cross-origin reads: send the outline without a picture
+            }
+            if (url.length * 0.75 > SHOT_MAX_BYTES) url = canvas.toDataURL("image/jpeg", 0.6);
+            return url.length * 0.75 > SHOT_MAX_BYTES ? null : url;
+        }
+
+        async function collectMapData() {
+            if (!map) return {};
+            const pts = outlineLatLngs();
+            if (!pts.length && !searched) return {};    // the visitor never used the map
+            const out = {};
+            if (pts.length) {
+                out.map_outline = JSON.stringify(pts.map((p) => [round6(p.lat), round6(p.lng)]));
+                // Frame the whole outline before the picture is taken.
+                map.fitBounds(L.latLngBounds(pts), { padding: [40, 40], maxZoom: 20, animate: false });
+                await waitForTiles(3000);
+            }
+            const c = map.getCenter();
+            out.map_center = round6(c.lat) + "," + round6(c.lng);
+            const shot = await Promise.race([
+                captureMap(pts),
+                new Promise((resolve) => setTimeout(() => resolve(null), 8000)),
+            ]);
+            if (shot) out.map_image = shot;
+            return out;
+        }
+
+        function resetMap() {
+            if (!map) return;
+            cancelActiveDraw();
+            drawnItems.clearLayers();
+            updateDrawnArea();
+            onAreaDrawn();
+            searched = false;
+            setStep(1);
+            setHint("search");
+        }
+
         // Address search via Nominatim (OpenStreetMap geocoder — keyless).
         el("map-search-form").addEventListener("submit", async (e) => {
             e.preventDefault();
@@ -664,6 +802,7 @@
                 const out = await res.json();
                 if (out && out.length) {
                     map.setView([parseFloat(out[0].lat), parseFloat(out[0].lon)], 20);
+                    searched = true;
                     if (!el("address").value) el("address").value = q;
                     setStep(2);
                     setHint("choose");

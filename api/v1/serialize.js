@@ -100,6 +100,27 @@ const lineItems = (items) => (items || []).map((li) => ({
   unitPrice: money(li.unitPrice ?? 0), total: money(li.total ?? (Number(li.quantity ?? 1) * Number(li.unitPrice ?? 0))),
 }));
 
+/**
+ * The map a website visitor drew on: center plus the outline's corners, and a link that opens
+ * the spot in any maps app. null when the estimate has no map.
+ */
+function siteMap(m) {
+  if (!m || typeof m !== 'object') return null;
+  const point = (p) => (Array.isArray(p) && p.length >= 2 && Number.isFinite(Number(p[0])) && Number.isFinite(Number(p[1]))
+    ? { latitude: Number(p[0]), longitude: Number(p[1]) } : null);
+  const outline = Array.isArray(m.outline) ? m.outline.map(point).filter(Boolean) : [];
+  let center = m.center ? point([m.center.lat, m.center.lng]) : null;
+  if (!center && outline.length) {
+    center = {
+      latitude: outline.reduce((s, p) => s + p.latitude, 0) / outline.length,
+      longitude: outline.reduce((s, p) => s + p.longitude, 0) / outline.length,
+    };
+  }
+  if (!center) return null;
+  const ll = `${center.latitude.toFixed(6)},${center.longitude.toFixed(6)}`;
+  return { ...center, outline, mapsUrl: `https://www.google.com/maps/search/?api=1&query=${ll}` };
+}
+
 function estimate(e, base, mediaRows = []) {
   return {
     id: e.id, customerId: e.customer_id, jobId: e.job_id, status: e.status,
@@ -110,7 +131,7 @@ function estimate(e, base, mediaRows = []) {
     lineItems: lineItems(e.line_items), total: money(e.total), validUntil: day(e.valid_until),
     notes: e.notes, customerName: e.customer_name || '',
     estimator: ref(e.estimator_id, e.estimator_name),
-    media: mediaRows.map((m) => media(m, base)), createdAt: iso(e.created_at),
+    media: mediaRows.map((m) => media(m, base)), siteMap: siteMap(e.site_map), createdAt: iso(e.created_at),
   };
 }
 
@@ -218,6 +239,6 @@ function notification(n) {
 
 module.exports = {
   money, iso, day, fullName, address, absUrl, company, user, media, job, statusUpdate, jobLog,
-  estimate, invoice, payment, timeEntry, timeOff, paystub, taxPrefs, crew, schedule, raise,
+  estimate, siteMap, invoice, payment, timeEntry, timeOff, paystub, taxPrefs, crew, schedule, raise,
   review, message, notification, lineItems,
 };

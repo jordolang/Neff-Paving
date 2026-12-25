@@ -61,6 +61,22 @@ final class ModelDecodingTests: XCTestCase {
         XCTAssertEqual(comps.year, 2026); XCTAssertEqual(comps.month, 12); XCTAssertEqual(comps.day, 31)
     }
 
+    func testEstimateSiteMapFromWebsite() throws {
+        let estimate = try decode(Estimate.self, """
+        { "id": 10, "status": "requested", "squareFeet": "1800",
+          "siteMap": { "latitude": 39.94005, "longitude": -82.0129,
+                       "outline": [{ "latitude": 39.94, "longitude": -82.013 }, { "latitude": 39.9401, "longitude": -82.013 },
+                                   { "latitude": 39.9401, "longitude": -82.0128 }],
+                       "mapsUrl": "https://www.google.com/maps/search/?api=1&query=39.940050,-82.012900" },
+          "media": [{ "id": 4, "kind": "photo", "url": "https://x.test/m.jpg", "caption": "Area outlined on the website map" }] }
+        """)
+        XCTAssertEqual(estimate.siteMap?.outline?.count, 3)
+        XCTAssertEqual(estimate.siteMap?.latitude, 39.94005)
+        XCTAssertEqual(estimate.media?.first?.caption, "Area outlined on the website map")
+        let plain = try decode(Estimate.self, #"{ "id": 11, "status": "requested", "siteMap": null }"#)
+        XCTAssertNil(plain.siteMap)
+    }
+
     func testTimeStatusAndLiveLocation() throws {
         let status = try decode(TimeStatus.self, """
         { "data": { "clockedIn": true, "trackingRequired": true, "pingIntervalSeconds": 60,

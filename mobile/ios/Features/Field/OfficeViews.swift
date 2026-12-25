@@ -181,6 +181,11 @@ struct EstimateEditor: View {
                 if let requested = current?.preferredDate { LabeledContent("Customer's preferred date", value: requested.shortDate) }
             }
             if current == nil { Section("Service Address") { AddressFields(address: $address) } }
+            if let current { requestDetails(current) }
+            if let current, let siteMap = current.siteMap {
+                EstimateSiteMapSection(siteMap: siteMap, title: current.customerName?.nilIfBlank ?? "Estimate #\(current.id)",
+                                       address: current.serviceAddress, squareFeet: current.squareFeet.map(areaText))
+            }
             Section("Line Items") { LineItemsEditor(items: $lineItems) }
             Section("Terms") {
                 DatePicker("Valid until", selection: $validUntil, displayedComponents: .date)
@@ -189,7 +194,9 @@ struct EstimateEditor: View {
                     Picker("Status", selection: $status) { ForEach(EstimateStatus.allCases) { Text($0.displayName).tag($0) } }
                 }
             }
-            if let media = current?.media, !media.isEmpty { Section("Customer Photos") { MediaGrid(media: media) } }
+            if let media = current?.media, !media.isEmpty {
+                Section(current?.siteMap == nil ? "Customer Photos" : "Photos and Map Screenshot") { MediaGrid(media: media) }
+            }
             if let message { Section { Text(message).foregroundStyle(.secondary) } }
             Section {
                 AsyncButton("Save") { try await save() }
@@ -212,6 +219,23 @@ struct EstimateEditor: View {
                 customers = (try? await session.api.get("/customers") as [CustomerSummary]) ?? []
             }
         }
+    }
+
+    /// What the customer asked for: who, where and how big, as the request came in.
+    @ViewBuilder
+    private func requestDetails(_ e: Estimate) -> some View {
+        let address = e.serviceAddress?.formatted.nilIfBlank
+        if e.customerName?.nilIfBlank != nil || address != nil || e.squareFeet != nil {
+            Section("Request") {
+                if let name = e.customerName?.nilIfBlank { LabeledContent("Customer", value: name) }
+                if let address { LabeledContent("Address") { Text(address).textSelection(.enabled) } }
+                if let sq = e.squareFeet { LabeledContent("Measured area", value: "\(areaText(sq)) sq ft") }
+            }
+        }
+    }
+
+    private func areaText(_ sq: DecimalString) -> String {
+        NSDecimalNumber(decimal: sq.value).intValue.formatted()
     }
 
     private func apply(_ e: Estimate) {
