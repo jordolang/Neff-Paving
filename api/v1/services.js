@@ -296,7 +296,8 @@ async function storeImage(buffer, mimetype) {
   } else {
     if (process.env.VERCEL) throw new ApiError(503, 'server_error', 'Photo storage is not set up yet.');
     file.filename = storedName(file);
-    await fs.promises.writeFile(path.join(UPLOAD_DIR, file.filename), buffer);
+    // New file only (wx), readable by this server alone: never overwrite or expose another upload.
+    await fs.promises.writeFile(path.join(UPLOAD_DIR, file.filename), buffer, { flag: 'wx', mode: 0o600 });
   }
   return uploadedPath(file);
 }
