@@ -385,6 +385,7 @@ class Estimate {
     this.customerName = '',
     this.estimator,
     this.media = const [],
+    this.siteMap,
     this.createdAt,
     this.preferredDate,
   });
@@ -406,11 +407,15 @@ class Estimate {
         customerName: asString(j['customerName']),
         estimator: PersonRef.maybe(j['estimator']),
         media: asList(j['media'], Media.fromJson),
+        siteMap: SiteMap.maybe(j['siteMap']),
         createdAt: asDate(j['createdAt']),
       );
 
   final int id;
   final int? customerId, jobId;
+
+  /// The area the customer outlined on the website's estimate map, when they used it.
+  final SiteMap? siteMap;
 
   /// requested | in_review | sent | accepted | declined | expired
   final String status;
@@ -1208,4 +1213,35 @@ class PayrollRun {
   final int stubCount;
   final Money gross, net;
   final List<PayStub> paystubs;
+}
+
+/// Where the website estimate form's map was pointed, and the outline's corners (if drawn).
+class SiteMap {
+  const SiteMap({required this.latitude, required this.longitude, this.outline = const [], this.mapsUrl});
+
+  static SiteMap? maybe(Object? v) {
+    final j = asMap(v);
+    final lat = asDouble(j['latitude']), lng = asDouble(j['longitude']);
+    if (lat == null || lng == null) return null;
+    final outline = <MapPoint>[];
+    if (j['outline'] is List) {
+      for (final p in j['outline'] as List) {
+        final pm = asMap(p);
+        final a = asDouble(pm['latitude']), b = asDouble(pm['longitude']);
+        if (a != null && b != null) outline.add(MapPoint(a, b));
+      }
+    }
+    return SiteMap(latitude: lat, longitude: lng, outline: outline, mapsUrl: asStringOrNull(j['mapsUrl']));
+  }
+
+  final double latitude, longitude;
+  final List<MapPoint> outline;
+  final String? mapsUrl;
+
+  bool get hasOutline => outline.length >= 3;
+}
+
+class MapPoint {
+  const MapPoint(this.latitude, this.longitude);
+  final double latitude, longitude;
 }

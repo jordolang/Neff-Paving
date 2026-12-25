@@ -35,6 +35,13 @@ const FORMS = {
 const MAX_FIELD_LEN = 5000;
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024; // matches the careers form's own cap
 
+// The estimate form's map: the outlined corners ([[lat, lng], ...] as JSON), where the map was
+// looking ("lat,lng"), and a JPEG/PNG data URL screenshot of the outline. They are not plain
+// fields: the email gets a map link and the screenshot as an attachment, the app gets all three.
+const MAP_FIELDS = ['map_outline', 'map_center', 'map_image'];
+const MAX_MAP_IMAGE_BYTES = 1400 * 1024; // the app API's own cap (its JSON body limit is 2 MB)
+const MAX_OUTLINE_LEN = 20000;
+
 const escapeHtml = (s) =>
   String(s).replace(/[&<>"']/g, (c) =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])
@@ -52,7 +59,7 @@ const labelFor = (key) =>
 function collectFields(body) {
   return Object.entries(body)
     .filter(([k, v]) =>
-      k !== 'form' && k !== 'attachment' && !k.startsWith('_') &&
+      k !== 'form' && k !== 'attachment' && !MAP_FIELDS.includes(k) && !k.startsWith('_') &&
       (typeof v === 'string' || typeof v === 'number') &&
       String(v).trim() !== ''
     )
@@ -82,6 +89,39 @@ function renderHtml(label, fields) {
   <h2 style="margin:0 0 16px;font-size:18px">${escapeHtml(label)}</h2>
   <table style="border-collapse:collapse">${rows}</table>
 </div>`;
+}
+
+const inRange = (n, max) => Number.isFinite(n) && Math.abs(n) <= max;
+
+/** The outlined corners as [[lat, lng], ...], or [] when missing or malformed. */
+function parseOutline(v) {
+  if (typeof v !== 'string' || v.length > MAX_OUTLINE_LEN) return [];
+  let pts;
+  try { pts = JSON.parse(v); } catch { return []; }
+  if (!Array.isArray(pts) || pts.length < 3 || pts.length > 200) return [];
+  const ok = pts.every((p) => Array.isArray(p) && inRange(Number(p[0]), 90) && inRange(Number(p[1]), 180));
+  return ok ? pts.map((p) => [Number(p[0]), Number(p[1])]) : [];
+}
+
+/** Center of the outline, else where the map was looking; null when the visitor never used it. */
+function mapPoint(body) {
+  const outline = parseOutline(body.map_outline);
+  if (outline.length) {
+    return [outline.reduce((s, p) => s + p[0], 0) / outline.length, outline.reduce((s, p) => s + p[1], 0) / outline.length];
+  }
+  const c = typeof body.map_center === 'string' ? body.map_center.split(',').map(Number) : [];
+  return c.length === 2 && inRange(c[0], 90) && inRange(c[1], 180) ? c : null;
+}
+
+const mapsUrl = ([lat, lng]) =>
+  `https://www.google.com/maps/search/?api=1&query=${lat.toFixed(6)},${lng.toFixed(6)}`;
+
+/** The map screenshot as a Resend attachment, or null. */
+function mapImageAttachment(v) {
+  if (typeof v !== 'string' || v.length > MAX_MAP_IMAGE_BYTES * 1.4) return null;
+  const m = /^data:image\/(jpeg|png);base64,([A-Za-z0-9+/=]+)$/.exec(v);
+  if (!m) return null;
+  return { filename: `property-map.${m[1] === 'png' ? 'png' : 'jpg'}`, content: m[2] };
 }
 
 /** Resend rejects an unverified or malformed attachment; validate before sending. */
@@ -130,6 +170,10 @@ module.exports = async function handler(req, res) {
   }
 
   const fields = collectFields(body);
+  const point = body.form === 'estimate' ? mapPoint(body) : null;
+  if (point) fields.push(['map', mapsUrl(point)]);
+  const mapImage = body.form === 'estimate' ? mapImageAttachment(body.map_image) : null;
+  if (mapImage) fields.push(['map_screenshot', `Attached (${mapImage.filename})`]);
   const name = String(body.name || '').slice(0, 120);
   const payload = {
     from: FROM,
@@ -145,7 +189,8 @@ module.exports = async function handler(req, res) {
   }
 
   const attachment = buildAttachment(body.attachment);
-  if (attachment) payload.attachments = [attachment];
+  const attachments = [attachment, mapImage].filter(Boolean);
+  if (attachments.length) payload.attachments = attachments;
 
   // Email the office first, then copy the form into the app's Messages.
   // Either delivery counts: the visitor only sees a failure when the message reached
@@ -219,6 +264,12 @@ async function forwardToApp(body) {
   for (const k of APP_FIELDS) {
     if (typeof body[k] === 'string' || typeof body[k] === 'number') data[k] = String(body[k]).slice(0, MAX_FIELD_LEN);
   }
+  // The map goes whole or not at all: a cut outline or image is just broken data.
+  if (body.form === 'estimate') {
+    if (parseOutline(body.map_outline).length) data.map_outline = body.map_outline;
+    if (typeof body.map_center === 'string' && body.map_center.length <= 60) data.map_center = body.map_center;
+    if (mapImageAttachment(body.map_image)) data.map_image = body.map_image;
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), SEND_TIMEOUT_MS);
   try {
@@ -257,3 +308,4 @@ function safeParse(s) {
 module.exports.FORMS = FORMS;
 module.exports.renderText = renderText;
 module.exports.collectFields = collectFields;
+module.exports.mapPoint = mapPoint;

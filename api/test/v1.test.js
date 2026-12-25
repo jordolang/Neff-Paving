@@ -470,6 +470,54 @@ test('website forms land in Messages; staff replies are emailed to the visitor',
   assert.equal((await neff.post('/inbound/website-form').set('X-Inbound-Secret', 'shh').send({ ...form, email: 'bad' })).status, 404);
 });
 
+test('website estimates keep the map outline and screenshot, and staff see them on the estimate', async () => {
+  process.env.WEBSITE_FORM_SECRET = 'shh';
+  try {
+    // A real 1x1 PNG, and a fake "PNG" that is really HTML.
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    const outline = [[39.94, -82.013], [39.9401, -82.013], [39.9401, -82.0128], [39.94, -82.0128]];
+    const r = await neff.post('/inbound/website-form').set('X-Inbound-Secret', 'shh').send({
+      form: 'estimate', name: 'Mona Map', email: 'mona@example.test', phone: '740-555-0101',
+      project_type: 'Driveway', address: '9 Elm St, Zanesville, OH', area_sqft: '1800',
+      map_outline: JSON.stringify(outline), map_center: '39.94005,-82.0129',
+      map_image: `data:image/png;base64,${png}`,
+    });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    const list = (await neff.get('/estimates', S.admin)).body.data;
+    const e = list.find((x) => x.id === r.body.data.estimateId);
+    assert.ok(e, 'staff see the estimate');
+    assert.equal(e.squareFeet, '1800');
+    assert.equal(e.serviceAddress.line1, '9 Elm St, Zanesville, OH');
+    assert.equal(e.siteMap.outline.length, 4);
+    assert.deepEqual(e.siteMap.outline[0], { latitude: 39.94, longitude: -82.013 });
+    assert.equal(e.siteMap.latitude, 39.94005);
+    assert.match(e.siteMap.mapsUrl, /query=39\.940050,-82\.012900$/);
+    assert.equal(e.media.length, 1);
+    assert.equal(e.media[0].kind, 'photo');
+    assert.equal(e.media[0].caption, 'Area outlined on the website map');
+    const file = path.join(process.env.UPLOAD_DIR, path.basename(e.media[0].url));
+    assert.ok(fs.readFileSync(file).subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])));
+
+    // The message links the spot on a map and says where the screenshot is.
+    const th = (await neff.get('/threads', S.admin)).body.data.find((x) => x.id === r.body.data.threadId);
+    assert.match(th.lastMessage.body, /Map: https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=39\.940050,-82\.012900/);
+    assert.match(th.lastMessage.body, /Map screenshot: on the estimate request/);
+
+    // Bad map data is dropped, never stored: the inquiry itself still lands.
+    const bad = await neff.post('/inbound/website-form').set('X-Inbound-Secret', 'shh').send({
+      form: 'estimate', name: 'Bad Map', email: 'badmap@example.test', phone: '740-555-0102',
+      map_outline: '[[999, 1], [1, 2], [3, 4]]', map_center: 'north',
+      map_image: `data:image/png;base64,${Buffer.from('<html><script>x</script></html>').toString('base64')}`,
+    });
+    assert.equal(bad.status, 201, JSON.stringify(bad.body));
+    const b = (await neff.get('/estimates', S.admin)).body.data.find((x) => x.id === bad.body.data.estimateId);
+    assert.equal(b.siteMap, null);
+    assert.equal(b.media.length, 0);
+  } finally {
+    delete process.env.WEBSITE_FORM_SECRET;
+  }
+});
+
 test('job applications and deletion requests reach staff only, with an iPhone push', async () => {
   process.env.WEBSITE_FORM_SECRET = 'shh';
   const { privateKey, publicKey } = require('crypto').generateKeyPairSync('ec', { namedCurve: 'prime256v1' });

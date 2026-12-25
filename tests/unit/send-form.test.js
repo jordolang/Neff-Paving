@@ -242,6 +242,41 @@ describe('/api/send-form → app Messages', () => {
     expect(res.body.ok).toBe(true)
   })
 
+  it('sends the estimate map: a link and the screenshot in the email, all of it to the app', async () => {
+    const outline = JSON.stringify([[39.94, -82.013], [39.9401, -82.013], [39.9401, -82.0128]])
+    const image = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ=='
+    const res = mockRes()
+    await handler(post({
+      form: 'estimate', name: 'Pat', phone: '740-555-0100', email: 'p@example.com', area_sqft: '1800',
+      map_outline: outline, map_center: '39.94,-82.0129', map_image: image
+    }), res)
+    expect(res.statusCode).toBe(200)
+
+    const email = sentPayload()
+    expect(email.attachments).toEqual([{ filename: 'property-map.jpg', content: '/9j/4AAQSkZJRgABAQ==' }])
+    expect(email.text).toMatch(/Map: https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=39\.940067,-82\.012933/)
+    expect(email.text).toMatch(/Map screenshot: Attached/)
+    expect(email.text).not.toMatch(/base64|\[\[39/)
+
+    const app = JSON.parse(global.fetch.mock.calls[1][1].body)
+    expect(app.map_outline).toBe(outline)
+    expect(app.map_center).toBe('39.94,-82.0129')
+    expect(app.map_image).toBe(image)
+  })
+
+  it('drops malformed map data instead of passing it on', async () => {
+    const res = mockRes()
+    await handler(post({
+      form: 'estimate', name: 'Pat', phone: '740-555-0100', email: 'p@example.com',
+      map_outline: '[[999,1],[1,2],[3,4]]', map_center: 'north', map_image: 'data:text/html;base64,PGh0bWw+'
+    }), res)
+    expect(res.statusCode).toBe(200)
+    expect(sentPayload().attachments).toBeUndefined()
+    const app = JSON.parse(global.fetch.mock.calls[1][1].body)
+    expect(app.map_outline).toBeUndefined()
+    expect(app.map_image).toBeUndefined()
+  })
+
   it('fails only when neither the email nor the app received it', async () => {
     global.fetch.mockResolvedValue({ ok: false, status: 500, text: async () => 'down' })
     const res = mockRes()

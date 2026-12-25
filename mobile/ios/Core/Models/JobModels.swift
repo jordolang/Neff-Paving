@@ -153,8 +153,23 @@ struct Estimate: Codable, Hashable, Identifiable {
     var customerName: String?
     var estimator: PersonRef?
     var media: [Media]?
+    /// The area the customer outlined on the website's estimate map, when they used it.
+    var siteMap: SiteMap?
     var preferredDate: Date?
     var createdAt: Date?
+}
+
+struct MapPoint: Codable, Hashable {
+    var latitude: Double
+    var longitude: Double
+}
+
+/// Where the website estimate form's map was pointed, and the outline's corners (if drawn).
+struct SiteMap: Codable, Hashable {
+    var latitude: Double
+    var longitude: Double
+    var outline: [MapPoint]?
+    var mapsUrl: URL?
 }
 
 enum InvoiceStatus: String, Codable, CaseIterable, LenientStringEnum {

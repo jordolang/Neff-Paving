@@ -173,4 +173,24 @@ void main() {
     expect(j.progress, 100);
     expect(j.estimateTotal.isZero, isTrue);
   });
+
+  test('Estimate carries the website map outline', () {
+    final e = Estimate.fromJson({
+      'id': 10,
+      'status': 'requested',
+      'siteMap': {
+        'latitude': 39.94005,
+        'longitude': -82.0129,
+        'outline': [
+          {'latitude': 39.94, 'longitude': -82.013},
+          {'latitude': 39.9401, 'longitude': -82.013},
+          {'latitude': 39.9401, 'longitude': -82.0128},
+        ],
+        'mapsUrl': 'https://www.google.com/maps/search/?api=1&query=39.940050,-82.012900',
+      },
+    });
+    expect(e.siteMap!.hasOutline, isTrue);
+    expect(e.siteMap!.outline.first.longitude, -82.013);
+    expect(Estimate.fromJson({'id': 11, 'status': 'requested', 'siteMap': null}).siteMap, isNull);
+  });
 }
