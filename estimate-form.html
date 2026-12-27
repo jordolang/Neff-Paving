@@ -279,7 +279,7 @@
                         <div class="est-card" id="request">
                             <h2>Request Your Free Estimate</h2>
                             <p class="card-sub">Send us your details and we'll be in touch to schedule your on-site estimate.</p>
-                            <form id="estimate-form" novalidate>
+                            <form id="estimate-form" novalidate data-spam-guard>
                                 <div class="form-row">
                                     <div class="form-group">
                                         <label for="name">Full Name *</label>
@@ -833,6 +833,7 @@
     </script>
 
     <!-- Mobile navigation (shared with main site) -->
+    <script src="js/form-guard.js" defer></script>
     <script src="js/mobile-nav.js"></script>
 </body>
 

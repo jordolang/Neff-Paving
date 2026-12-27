@@ -18,7 +18,12 @@ function mockRes () {
   return res
 }
 
-const post = (body) => ({ method: 'POST', body })
+// What a real visitor's browser sends: our own Origin, and the page open for a while first.
+const post = (body, headers = {}) => ({
+  method: 'POST',
+  headers: { origin: 'https://www.neffpaving.com', ...headers },
+  body: { _t: '15000', ...body }
+})
 
 /** Last JSON payload handed to Resend. */
 const sentPayload = () => JSON.parse(global.fetch.mock.calls[0][1].body)

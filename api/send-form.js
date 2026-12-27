@@ -11,6 +11,8 @@
  * the other function in this directory.
  */
 
+const spam = require('./_lib/spam');
+
 const RESEND_ENDPOINT = 'https://api.resend.com/emails';
 const SEND_TIMEOUT_MS = 10000;
 
@@ -59,7 +61,7 @@ const labelFor = (key) =>
 function collectFields(body) {
   return Object.entries(body)
     .filter(([k, v]) =>
-      k !== 'form' && k !== 'attachment' && !MAP_FIELDS.includes(k) && !k.startsWith('_') &&
+      k !== 'form' && k !== 'attachment' && !MAP_FIELDS.includes(k) && !spam.CONTROL_FIELDS.includes(k) && !k.startsWith('_') &&
       (typeof v === 'string' || typeof v === 'number') &&
       String(v).trim() !== ''
     )
@@ -157,10 +159,26 @@ module.exports = async function handler(req, res) {
     return res.status(400).json({ ok: false, error: 'Unknown form' });
   }
 
-  // Honeypot: real people leave it empty. Report success so bots don't retune.
-  if (typeof body._gotcha === 'string' && body._gotcha.trim() !== '') {
+  // One visitor sending over and over is a bot or a stuck page. An honest failure lets a
+  // real person still reach the office through the page's email fallback.
+  if (spam.rateLimited(spam.clientIp(req))) {
+    console.warn('[send-form] rate limited', body.form);
+    res.setHeader('Retry-After', '600');
+    return res.status(429).json({ ok: false, error: 'Too many messages, please try again later' });
+  }
+
+  // Bots (honeypot filled, sent from off-site, sent faster than a person can type, random
+  // names) are dropped. Report success so they don't retune.
+  const screen = spam.check(req, body);
+  if (screen.verdict === 'bot') {
+    console.warn('[send-form] dropped bot submission', body.form, screen.reasons.join(' '));
     return res.status(200).json({ ok: true });
   }
+  // A likely sales pitch still reaches the office inbox, tagged, so a real customer whose
+  // message happens to read like one is never lost; it stays out of the app (no push, no
+  // customer account for the sender).
+  const suspect = screen.verdict === 'suspect';
+  if (suspect) console.warn('[send-form] likely spam', body.form, screen.reasons.join(' '));
 
   const missing = form.required.filter(
     (k) => typeof body[k] !== 'string' || body[k].trim() === ''
@@ -178,7 +196,7 @@ module.exports = async function handler(req, res) {
   const payload = {
     from: FROM,
     to: TO,
-    subject: `${form.subject} — ${name}`,
+    subject: `${suspect ? '[Likely spam] ' : ''}${form.subject} — ${name}`,
     text: renderText(form.label, fields),
     html: renderHtml(form.label, fields),
   };
@@ -196,11 +214,11 @@ module.exports = async function handler(req, res) {
   // Either delivery counts: the visitor only sees a failure when the message reached
   // neither the inbox nor the app, so the page's email fallback stays honest.
   const emailed = apiKey ? await sendEmail(apiKey, payload) : { ok: false };
-  const inApp = APP_FORMS.has(body.form) ? await forwardToApp(body) : false;
+  const inApp = APP_FORMS.has(body.form) && !suspect ? await forwardToApp(body) : false;
 
   // A job application's app copy leaves out the resume, date of birth and address, so only
   // the office email holds it whole: it must have been emailed to count as received.
-  const delivered = body.form === 'careers' ? emailed.ok : (emailed.ok || inApp);
+  const delivered = body.form === 'careers' || suspect ? emailed.ok : (emailed.ok || inApp);
   if (delivered) {
     return res.status(200).json({ ok: true, id: emailed.id, app: inApp });
   }

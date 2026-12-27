@@ -206,7 +206,7 @@
                         <div class="careers-card" id="apply">
                             <h2>Apply Now</h2>
                             <p class="card-sub">Tell us about yourself and attach your resume — we review every application and contact qualified applicants directly.</p>
-                            <form id="application-form" class="careers-form" novalidate>
+                            <form id="application-form" class="careers-form" novalidate data-spam-guard>
 
                                 <h3 class="form-section-title">Contact Information</h3>
                                 <div class="form-row">
@@ -641,6 +641,7 @@
     </script>
 
     <!-- Mobile navigation (shared with main site) -->
+    <script src="js/form-guard.js" defer></script>
     <script src="js/mobile-nav.js"></script>
 </body>
 

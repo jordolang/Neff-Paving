@@ -632,12 +632,27 @@ ${pages.map(page => `  <url>
         const sitemapUrl = getSitemapUrl();
 
         // Generate robots.txt content
+        // Scrapers that bring a local paving company no customers: SEO-index and data-mining
+        // crawlers whose output feeds marketing spam lists, plus foreign search engines.
+        // Google, Bing, DuckDuckGo, Apple and the AI answer engines (ChatGPT, Claude,
+        // Perplexity, Gemini) stay allowed so the site keeps showing up where customers look.
+        // Well-behaved bots obey this; the ones that don't are for the Vercel Firewall.
+        const blockedBots = [
+          'AhrefsBot', 'SemrushBot', 'MJ12bot', 'DotBot', 'BLEXBot', 'PetalBot', 'Bytespider',
+          'CCBot', 'MegaIndex', 'Barkrowler', 'serpstatbot', 'SEOkicks', 'Linkfluence',
+          'magpie-crawler', 'Diffbot', 'ImagesiftBot', 'omgili', 'omgilibot', 'YandexBot',
+          'Baiduspider', 'Sogou', 'Mail.RU_Bot', 'ZoominfoBot', 'Scrapy',
+        ];
         const robotsContent = `# robots.txt for Neff Paving
 User-agent: *
 Allow: /
 
-# Disallow admin and development pages
+# Disallow admin, development and API endpoints
 Disallow: /developer.html
+Disallow: /admin
+Disallow: /api/
+
+${blockedBots.map((bot) => `User-agent: ${bot}\nDisallow: /`).join('\n\n')}
 
 # Sitemap location
 Sitemap: ${sitemapUrl}`;
