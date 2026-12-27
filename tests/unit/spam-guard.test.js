@@ -50,16 +50,21 @@ describe('spam.check — bots', () => {
     expect(spam.check(req, req.body).verdict).toBe('ok')
   })
 
-  it('catches a form sent faster than a person can type, or by a script that never ran the page', () => {
-    expect(verdict({ ...real, _t: '800' })).toBe('bot')
+  it('catches a script that never ran the page', () => {
     const { _t, ...noTimer } = browser(real).body
     expect(spam.check(browser(real), noTimer).verdict).toBe('bot')
   })
 
-  it('catches random-letter names and dotted Gmail addresses', () => {
-    expect(verdict({ ...real, name: 'CQndHAfkoCljWPXtIljyE' })).toBe('bot')
-    expect(verdict({ ...real, name: 'nVlmTWvtOpWTdtrnXVjGz' })).toBe('bot')
-    expect(verdict({ ...real, email: 'is.aa.ch.zjlrc.fyj.he.nr.y@gmail.com' })).toBe('bot')
+  it('only tags, never drops, a single soft sign a real person could trip', () => {
+    expect(verdict({ ...real, _t: '800' })).toBe('suspect') // autofill and a quick click
+    expect(verdict({ ...real, name: 'CQndHAfkoCljWPXtIljyE' })).toBe('suspect')
+    expect(verdict({ ...real, email: 'is.aa.ch.zjlrc.fyj.he.nr.y@gmail.com' })).toBe('suspect')
+    expect(verdict({ ...real, email: 'first.middle.last@gmail.com' })).toBe('ok')
+  })
+
+  it('drops the December bots, which trip two soft signs at once', () => {
+    expect(verdict({ ...real, name: 'CQndHAfkoCljWPXtIljyE', email: 'is.aa.ch.zjlrc.fyj.he.nr.y@gmail.com' })).toBe('bot')
+    expect(verdict({ ...real, name: 'nVlmTWvtOpWTdtrnXVjGz', _t: '900' })).toBe('bot')
     // ordinary names and addresses
     expect(spam.looksRandom('McDonald')).toBe(false)
     expect(spam.looksRandom('Christopher')).toBe(false)
@@ -114,7 +119,7 @@ describe('/api/send-form spam handling', () => {
 
   it('drops a bot without emailing or touching the app, and tells it it worked', async () => {
     const res = mockRes()
-    await handler(browser({ form: 'estimate', name: 'AjFxZLqUKXMluhgh', phone: '4583459021', email: 'x@example.com' }), res)
+    await handler(browser({ form: 'estimate', name: 'AjFxZLqUKXMluhgh', phone: '4583459021', email: 'frq7.2.m.g.5.l.i.ndse.yba.i.l.ey@gmail.com' }), res)
     expect(res.statusCode).toBe(200)
     expect(res.body.ok).toBe(true)
     expect(global.fetch).not.toHaveBeenCalled()

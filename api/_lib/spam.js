@@ -9,7 +9,9 @@
  *
  * check() sorts a submission into:
  *   - 'bot'     dropped without sending anything; the bot is still told it worked so it
- *               doesn't retune itself;
+ *               doesn't retune itself. Only for what a real browser never does (honeypot
+ *               filled, posted from another site, page script skipped) or two softer signs
+ *               together;
  *   - 'suspect' a likely sales pitch: still emailed to the office (tagged "[Likely spam]" so
  *               a real customer is never lost) but kept out of the app's Messages, which means
  *               no push notification and no customer account for the sender;
@@ -132,19 +134,26 @@ function check(req, body) {
   else if (!isAllowedHost(host)) bot.push(`origin:${host}`);
 
   // How long the visitor had the page open before pressing Send (measured in the browser,
-  // so a wrong clock on their computer doesn't matter). Missing = the page script never ran.
+  // so a wrong clock on their computer doesn't matter). Missing = the page script never ran;
+  // the forms only send through that same script, so a real visitor always has it.
   const elapsed = Number(body[ELAPSED_FIELD]);
   if (!Number.isFinite(elapsed)) bot.push('no-timer');
-  else if (elapsed < MIN_FILL_MS) bot.push(`too-fast:${Math.max(0, Math.round(elapsed))}ms`);
-
-  if (looksRandom(body.name)) bot.push('random-name');
-  if (dottedGmail(body.email)) bot.push('dotted-gmail');
 
   if (bot.length) return { verdict: 'bot', reasons: bot };
 
+  // Softer signs a real person could trip on their own (a browser autofill and a quick click,
+  // an oddly typed name, a dotted address). One alone only tags the message for the office;
+  // the bots seen in Dec 2026 trip two or more at once, and those are dropped.
+  const soft = [];
+  if (elapsed < MIN_FILL_MS) soft.push(`too-fast:${Math.max(0, Math.round(elapsed))}ms`);
+  if (looksRandom(body.name)) soft.push('random-name');
+  if (dottedGmail(body.email)) soft.push('dotted-gmail');
+  if (soft.length >= 2) return { verdict: 'bot', reasons: soft };
+
   const pitch = pitchSignals(body);
-  if (pitch.length >= 2) return { verdict: 'suspect', reasons: pitch };
-  return { verdict: 'ok', reasons: pitch };
+  const reasons = [...soft, ...pitch];
+  if (soft.length || pitch.length >= 2) return { verdict: 'suspect', reasons };
+  return { verdict: 'ok', reasons };
 }
 
 /**
