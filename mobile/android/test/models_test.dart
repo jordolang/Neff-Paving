@@ -95,6 +95,23 @@ void main() {
     expect(s.entry!.jobId, 12);
     expect(s.entry!.clockOut, isNull);
     expect(s.pingIntervalSeconds, 60);
+    expect(s.trackingViewers, isEmpty);
+    expect(s.sharedWithSentence('Neff Paving owners'), 'Shared with Neff Paving owners.');
+  });
+
+  test('TimeStatus names who can see the location', () {
+    final s = TimeStatus.fromJson({
+      'clockedIn': false,
+      'entry': null,
+      'trackingMode': 'on_clock',
+      'trackingViewers': [
+        {'name': 'Clint Neff', 'role': 'Admin'},
+        {'name': null, 'role': 'Super Admin'},
+      ],
+    });
+    expect(s.trackingMode, 'on_clock');
+    expect(s.trackingViewers.map((v) => v.label), ['Clint Neff (Admin)', 'Super Admin']);
+    expect(s.sharedWithSentence('owners'), 'Shared with Clint Neff (Admin) and Super Admin.');
   });
 
   test('LiveLocation maps currentJob title', () {

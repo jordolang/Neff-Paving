@@ -35,6 +35,8 @@ struct ClockView: View {
                     Label(tracker.isTracking ? "Location shared with owners while clocked in" : "Starting location sharing…",
                           systemImage: tracker.isTracking ? "location.fill" : "location.slash")
                         .foregroundStyle(tracker.isTracking ? .green : .orange)
+                    Text(viewers.sharedWithSentence(fallback: ownersLabel))
+                        .font(.caption).foregroundStyle(.secondary)
                     if tracker.authorization != .authorizedAlways {
                         Button("Allow “Always” location so tracking continues in the background") {
                             if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
@@ -79,7 +81,7 @@ struct ClockView: View {
                     }
                     .buttonStyle(.borderedProminent)
                 } footer: {
-                    Text("While you are clocked in, \(AppConfig.current.displayName) owners can see your location. Tracking stops when you clock out.")
+                    Text("While you are clocked in, \(ownersLabel) can see your location. \(viewers.sharedWithSentence(fallback: ownersLabel)) Tracking stops when you clock out.")
                 }
             }
 
@@ -97,12 +99,15 @@ struct ClockView: View {
         }
         .refreshable { await session.refreshClock() }
         .sheet(isPresented: $showDisclosure) {
-            TrackingDisclosureSheet {
+            TrackingDisclosureSheet(viewers: viewers, ownersLabel: ownersLabel) {
                 session.hasAcceptedTrackingDisclosure = true
                 try await clockIn()
             }
         }
     }
+
+    private var viewers: [TrackingViewer] { session.clock?.trackingViewers ?? [] }
+    private var ownersLabel: String { "\(AppConfig.current.displayName) owners" }
 
     private func clockIn() async throws {
         tracker.requestPermission()
@@ -117,6 +122,8 @@ struct ClockView: View {
 
 /// Plain-language disclosure shown before the first clock-in (contract rule 2).
 struct TrackingDisclosureSheet: View {
+    var viewers: [TrackingViewer] = []
+    var ownersLabel = "\(AppConfig.current.displayName) owners"
     let onAccept: () async throws -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -126,7 +133,13 @@ struct TrackingDisclosureSheet: View {
                 VStack(alignment: .leading, spacing: 16) {
                     Image(systemName: "location.circle.fill").font(.system(size: 64)).foregroundStyle(Theme.current.primary)
                     Text("Location sharing while on the clock").font(.title2.bold())
-                    Text("While you are clocked in, \(AppConfig.current.displayName) owners can see your location. Tracking stops when you clock out.")
+                    Text("While you are clocked in, \(ownersLabel) can see your location. Tracking stops when you clock out.")
+                    if !viewers.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Who can see it").font(.headline)
+                            ForEach(viewers, id: \.self) { Label($0.label, systemImage: "person.crop.circle") }
+                        }
+                    }
                     VStack(alignment: .leading, spacing: 10) {
                         Label("Only while clocked in — never on your own time.", systemImage: "clock")
                         Label("Used to dispatch crews and verify job-site time.", systemImage: "truck.box")

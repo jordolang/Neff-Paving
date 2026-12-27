@@ -557,6 +557,8 @@ class TimeStatus {
     this.entry,
     this.trackingRequired = true,
     this.pingIntervalSeconds = 60,
+    this.trackingMode = 'on_clock',
+    this.trackingViewers = const [],
   });
 
   factory TimeStatus.fromJson(Json j) => TimeStatus(
@@ -564,12 +566,46 @@ class TimeStatus {
         entry: j['entry'] is Map ? TimeEntry.fromJson(asMap(j['entry'])) : null,
         trackingRequired: asBool(j['trackingRequired'], true),
         pingIntervalSeconds: asInt(j['pingIntervalSeconds'], 60),
+        trackingMode: j['trackingMode'] is String ? j['trackingMode'] as String : 'on_clock',
+        trackingViewers: j['trackingViewers'] is List
+            ? [for (final v in j['trackingViewers'] as List) if (v is Map) TrackingViewer.fromJson(asMap(v))]
+            : const [],
       );
 
   final bool clockedIn;
   final TimeEntry? entry;
   final bool trackingRequired;
   final int pingIntervalSeconds;
+
+  /// `on_clock`: location is shared only while clocked in.
+  final String trackingMode;
+
+  /// The admins and super admins who can see this person's location while they are clocked in.
+  final List<TrackingViewer> trackingViewers;
+
+  /// One sentence naming who sees the location, e.g. "Shared with Clint Neff (Admin)."
+  String sharedWithSentence(String fallback) {
+    if (trackingViewers.isEmpty) return 'Shared with $fallback.';
+    final labels = trackingViewers.map((v) => v.label).toList();
+    final joined = labels.length == 1
+        ? labels.first
+        : '${labels.sublist(0, labels.length - 1).join(', ')} and ${labels.last}';
+    return 'Shared with $joined.';
+  }
+}
+
+class TrackingViewer {
+  const TrackingViewer({this.name, required this.role});
+
+  factory TrackingViewer.fromJson(Json j) => TrackingViewer(
+        name: j['name'] is String && (j['name'] as String).isNotEmpty ? j['name'] as String : null,
+        role: j['role'] is String ? j['role'] as String : 'Admin',
+      );
+
+  final String? name;
+  final String role;
+
+  String get label => name == null ? role : '$name ($role)';
 }
 
 class TimeOffRequest {

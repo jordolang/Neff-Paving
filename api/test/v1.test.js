@@ -194,6 +194,11 @@ test('clock in requires consent; locations only accepted while clocked in', asyn
   const status = await neff.get('/time/status', S.workerToken);
   assert.equal(status.body.data.clockedIn, true);
   assert.equal(status.body.data.trackingRequired, true);
+  assert.equal(status.body.data.trackingMode, 'on_clock');
+  const viewers = status.body.data.trackingViewers;
+  assert.ok(Array.isArray(viewers) && viewers.length >= 1, 'employee is told who can see their location');
+  assert.ok(viewers.every((v) => ['Super Admin', 'Admin'].includes(v.role)), JSON.stringify(viewers));
+  assert.ok(viewers.every((v) => !('email' in v)), 'viewer emails are not exposed');
 
   const now = Date.now();
   const pts = await neff.post('/time/locations', S.workerToken).send({ points: [

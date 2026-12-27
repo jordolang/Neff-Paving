@@ -25,11 +25,29 @@ const openEntry = (userId, companyId) => one(
 );
 
 // ── Clock & tracking ─────────────────────────────────────────────────────
+/**
+ * Everyone in this company who can see the live crew map (roles holding tracking.view_live),
+ * so the app can tell an employee by name who sees their location while they are clocked in.
+ */
+const trackingViewers = async (companyId) => (await q(
+  `SELECT u.first_name, u.last_name, r.name AS role_name
+   FROM app.memberships m
+   JOIN app.users u ON u.id = m.user_id
+   JOIN app.roles r ON r.key = m.role
+   WHERE m.company_id = $1 AND m.closed_at IS NULL AND r.is_internal
+     AND 'tracking.view_live' = ANY(r.permissions) AND u.email NOT LIKE '%.invalid'
+   ORDER BY r.rank DESC, u.first_name, u.last_name`, [companyId],
+)).map((v) => ({ name: S.fullName(v.first_name, v.last_name) || null, role: v.role_name }));
+
 r.get('/time/status', C.requirePerm('time.clock'), wrap(async (req, res) => {
   const e = await openEntry(req.auth.user.id, req.company.id);
   ok(res, {
     clockedIn: !!e, entry: e ? S.timeEntry(e) : null,
     trackingRequired: req.auth.isInternal, pingIntervalSeconds: PING_INTERVAL_SECONDS,
+    // Tracking runs only while clocked in. Kept in one place so a later "always on" mode is a
+    // server-side switch the clients can read.
+    trackingMode: 'on_clock',
+    trackingViewers: req.auth.isInternal ? await trackingViewers(req.company.id) : [],
   });
 }));
 
