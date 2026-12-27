@@ -34,7 +34,7 @@ const trackingViewers = async (companyId) => (await q(
    FROM app.memberships m
    JOIN app.users u ON u.id = m.user_id
    JOIN app.roles r ON r.key = m.role
-   WHERE m.company_id = $1 AND m.closed_at IS NULL AND r.is_internal
+   WHERE m.company_id = $1 AND m.closed_at IS NULL AND u.is_active AND r.is_internal
      AND 'tracking.view_live' = ANY(r.permissions) AND u.email NOT LIKE '%.invalid'
    ORDER BY r.rank DESC, u.first_name, u.last_name`, [companyId],
 )).map((v) => ({ name: S.fullName(v.first_name, v.last_name) || null, role: v.role_name }));
