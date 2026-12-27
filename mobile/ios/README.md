@@ -41,8 +41,11 @@ The **backend** must list each app's Google client ID in `GOOGLE_CLIENT_IDS` so 
 ID tokens these apps send to `POST /auth/google`.
 
 Brand colors live in `App/Theme.swift`. Neff uses #F5A400 on near-black, Muskingum uses an
-earthy green, and Austin uses deep red. Drop 1024×1024 icons into
-`Resources/Assets.xcassets/AppIcon.appiconset` (one per brand if you add per-target catalogs).
+earthy green, and Austin uses deep red. Neff Paving uses its own icon set,
+`Resources/Assets.xcassets/AppIconNeff.appiconset` (picked by `ASSETCATALOG_COMPILER_APPICON_NAME` on the
+NeffPaving target). Muskingum and Austin still use the empty `AppIcon` set; give each its own set the same way.
+The Neff iOS and Android icons are generated from `mobile/branding/neff/app-icon-artwork.png` by
+`python3 mobile/branding/make_neff_icons.py <artwork.png> <repo root> <preview.png>`.
 
 ## How it's organized
 

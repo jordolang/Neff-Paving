@@ -99,6 +99,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.neffpaving.app
         PRODUCT_MODULE_NAME: NeffPaving
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIconNeff
         APP_DISPLAY_NAME: Neff Paving
         COMPANY_KEY: neff
         GOOGLE_CLIENT_ID: 422665460924-tlicshk29s0sr2fj85rv6i4kqm8mtfup.apps.googleusercontent.com
