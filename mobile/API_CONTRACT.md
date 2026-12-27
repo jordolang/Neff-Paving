@@ -255,7 +255,7 @@ customer has never signed in, staff replies on the thread are also emailed to th
 ### Time & tracking (`time.clock`)
 | Method | Path | Notes |
 | --- | --- | --- |
-| GET | `/time/status` | `{ clockedIn: bool, entry: TimeEntry\|null, trackingRequired: true, pingIntervalSeconds: 60, trackingMode: "on_clock", trackingViewers: [{ name: string\|null, role: "Admin"\|"Super Admin" }] }` — `trackingViewers` names who can see the caller's location while clocked in (no emails) |
+| GET | `/time/status` | `{ clockedIn: bool, entry: TimeEntry\|null, trackingRequired: true, pingIntervalSeconds: 60, trackingMode: "on_clock", trackingViewers: [{ name: string\|null, role: string }]\|null }` — `trackingViewers` names everyone whose role holds `tracking.view_live` (by default Admin and Super Admin), i.e. who can see the caller's location while clocked in (no emails); `null` if the lookup failed |
 | POST | `/time/clock-in` | `{ latitude, longitude, jobId?, trackingConsent: true }` — **400 unless `trackingConsent` is true for internal roles** |
 | POST | `/time/clock-out` | `{ latitude, longitude, notes? }` → TimeEntry |
 | POST | `/time/locations` | `{ points: [{ latitude, longitude, accuracy, speed, heading, batteryLevel, recordedAt }] }` — batch; **409 `not_clocked_in`** when no open entry (client must stop tracking) |

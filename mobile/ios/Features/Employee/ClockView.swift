@@ -74,6 +74,7 @@ struct ClockView: View {
                         if session.hasAcceptedTrackingDisclosure {
                             try await clockIn()
                         } else {
+                            if session.clock?.trackingViewers == nil { await session.refreshClock() }
                             showDisclosure = true
                         }
                     } label: {

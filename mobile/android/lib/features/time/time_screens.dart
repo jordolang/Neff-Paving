@@ -13,7 +13,7 @@ import '../../services/location_tracker.dart';
 import '../../ui/widgets.dart';
 import '../jobs/job_widgets.dart';
 
-const _disclosureKey = 'tracking_disclosure_ack_v1';
+const _disclosureKey = 'tracking_disclosure_ack_v2'; // v2: names who can see the location
 
 /// Clock in / out with the location-sharing disclosure and live status.
 class ClockScreen extends ConsumerStatefulWidget {
@@ -69,6 +69,8 @@ class _ClockScreenState extends ConsumerState<ClockScreen> {
   Future<bool> _disclosure() async {
     final prefs = await SharedPreferences.getInstance();
     if (prefs.getBool(_disclosureKey) ?? false) return true;
+    if (!mounted) return false;
+    if (_status == null) await _load();
     if (!mounted) return false;
     final owner = ref.read(companyConfigProvider).trackingOwnerLabel;
     final viewers = _status?.trackingViewers ?? const <TrackingViewer>[];
