@@ -13,7 +13,7 @@ import '../../services/location_tracker.dart';
 import '../../ui/widgets.dart';
 import '../jobs/job_widgets.dart';
 
-const _disclosureKey = 'tracking_disclosure_ack_v1';
+const _disclosureKey = 'tracking_disclosure_ack_v2'; // v2: names who can see the location
 
 /// Clock in / out with the location-sharing disclosure and live status.
 class ClockScreen extends ConsumerStatefulWidget {
@@ -70,7 +70,10 @@ class _ClockScreenState extends ConsumerState<ClockScreen> {
     final prefs = await SharedPreferences.getInstance();
     if (prefs.getBool(_disclosureKey) ?? false) return true;
     if (!mounted) return false;
+    if (_status == null) await _load();
+    if (!mounted) return false;
     final owner = ref.read(companyConfigProvider).trackingOwnerLabel;
+    final viewers = _status?.trackingViewers ?? const <TrackingViewer>[];
     final ok = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
@@ -80,6 +83,7 @@ class _ClockScreenState extends ConsumerState<ClockScreen> {
         content: Text(
           'While you are clocked in, $owner can see your location, including when the app is closed '
           'or your screen is off. A notification shows the whole time.\n\n'
+          '${viewers.isEmpty ? '' : 'Who can see it: ${viewers.map((v) => v.label).join(', ')}.\n\n'}'
           'Tracking stops when you clock out. Your location is never collected while you are off the clock.\n\n'
           'On the next screen, choose "Allow all the time" so tracking keeps working in your pocket.',
         ),
@@ -254,6 +258,7 @@ class _ClockScreenState extends ConsumerState<ClockScreen> {
                   color: tracker.isActive ? Colors.green : cs.error),
               title: Text(tracker.isActive ? 'Location shared with owners' : 'Location sharing is OFF'),
               subtitle: Text([
+                s.sharedWithSentence(ref.read(companyConfigProvider).trackingOwnerLabel),
                 if (tracker.lastSentAt != null) 'Last sent ${fmtTime(tracker.lastSentAt)}',
                 if (tracker.queued > 0) '${tracker.queued} queued',
                 ?tracker.lastError,

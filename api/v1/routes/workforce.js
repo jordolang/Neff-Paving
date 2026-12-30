@@ -25,11 +25,34 @@ const openEntry = (userId, companyId) => one(
 );
 
 // ── Clock & tracking ─────────────────────────────────────────────────────
+/**
+ * Everyone in this company who can see the live crew map (any role holding tracking.view_live,
+ * the same check /admin/tracking/live uses), so the app can tell an employee by name who sees
+ * their location while they are clocked in. A failed lookup returns null rather than failing
+ * /time/status, which clients need to start tracking after a clock-in.
+ */
+const trackingViewers = async (companyId) => q(
+  `SELECT u.first_name, u.last_name, r.name AS role_name
+   FROM app.memberships m
+   JOIN app.users u ON u.id = m.user_id
+   JOIN app.roles r ON r.key = m.role
+   WHERE m.company_id = $1 AND m.closed_at IS NULL AND u.is_active
+     AND 'tracking.view_live' = ANY(r.permissions) AND u.email NOT LIKE '%.invalid'
+   ORDER BY r.rank DESC, u.first_name, u.last_name`, [companyId],
+).then(
+  (rows) => rows.map((v) => ({ name: S.fullName(v.first_name, v.last_name) || null, role: v.role_name })),
+  (err) => { console.error('[time/status] tracking viewers lookup failed:', err.message); return null; },
+);
+
 r.get('/time/status', C.requirePerm('time.clock'), wrap(async (req, res) => {
   const e = await openEntry(req.auth.user.id, req.company.id);
   ok(res, {
     clockedIn: !!e, entry: e ? S.timeEntry(e) : null,
     trackingRequired: req.auth.isInternal, pingIntervalSeconds: PING_INTERVAL_SECONDS,
+    // Tracking runs only while clocked in. Kept in one place so a later "always on" mode is a
+    // server-side switch the clients can read.
+    trackingMode: 'on_clock',
+    trackingViewers: req.auth.isInternal ? await trackingViewers(req.company.id) : [],
   });
 }));
 

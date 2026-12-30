@@ -185,5 +185,6 @@ final class Session: ObservableObject {
         set { UserDefaults.standard.set(newValue, forKey: disclosureKey); objectWillChange.send() }
     }
 
-    private var disclosureKey: String { "tracking.disclosure.accepted.\(user?.id ?? 0)" }
+    // v2: the disclosure now names who can see the location, so everyone sees it once more.
+    private var disclosureKey: String { "tracking.disclosure.v2.accepted.\(user?.id ?? 0)" }
 }

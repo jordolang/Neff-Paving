@@ -86,6 +86,16 @@ final class ModelDecodingTests: XCTestCase {
         XCTAssertTrue(status.clockedIn)
         XCTAssertEqual(status.entry?.jobId, 12)
         XCTAssertEqual(status.pingIntervalSeconds, 60)
+        XCTAssertNil(status.trackingViewers, "older servers send no viewer list")
+
+        let named = try decode(TimeStatus.self, """
+        { "data": { "clockedIn": false, "entry": null, "trackingMode": "on_clock",
+          "trackingViewers": [{ "name": "Clint Neff", "role": "Admin" }, { "name": null, "role": "Super Admin" }] } }
+        """)
+        XCTAssertEqual(named.trackingMode, "on_clock")
+        XCTAssertEqual(named.trackingViewers?.map(\.label), ["Clint Neff (Admin)", "Super Admin"])
+        XCTAssertTrue(named.trackingViewers!.sharedWithSentence(fallback: "owners").hasPrefix("Shared with Clint Neff (Admin)"))
+        XCTAssertEqual([TrackingViewer]().sharedWithSentence(fallback: "Neff Paving owners"), "Shared with Neff Paving owners.")
 
         let live = try decode([LiveLocation].self, """
         [{ "userId": 7, "name": "Ann Lee", "role": "crew_lead", "latitude": 39.94, "longitude": -82.01,

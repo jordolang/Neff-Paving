@@ -25,6 +25,29 @@ struct TimeStatus: Decodable {
     var entry: TimeEntry?
     var trackingRequired: Bool?
     var pingIntervalSeconds: Int?
+    /// `on_clock` today: location is shared only while clocked in.
+    var trackingMode: String?
+    /// The admins and super admins who can see this person's location while they are clocked in.
+    var trackingViewers: [TrackingViewer]?
+}
+
+struct TrackingViewer: Decodable, Hashable {
+    var name: String?
+    var role: String
+
+    /// "Clint Neff (Admin)", or just the role when the account has no name yet.
+    var label: String {
+        guard let name, !name.isEmpty else { return role }
+        return "\(name) (\(role))"
+    }
+}
+
+extension Array where Element == TrackingViewer {
+    /// One sentence naming who sees an employee's location, for the clock screen and disclosure.
+    func sharedWithSentence(fallback: String) -> String {
+        guard !isEmpty else { return "Shared with \(fallback)." }
+        return "Shared with " + ListFormatter.localizedString(byJoining: map(\.label)) + "."
+    }
 }
 
 enum TimeOffType: String, Codable, CaseIterable, Identifiable, LenientStringEnum {
