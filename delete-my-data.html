@@ -112,7 +112,7 @@
 
                         <section>
                             <h2>Request deletion</h2>
-                            <form id="delete-form" class="data-form" novalidate>
+                            <form id="delete-form" class="data-form" novalidate data-spam-guard>
                                 <div class="form-row">
                                     <div class="form-group">
                                         <label for="name">Full Name</label>
@@ -333,6 +333,7 @@
             }
         });
     </script>
+    <script src="js/form-guard.js" defer></script>
     <script src="js/mobile-nav.js"></script>
 </body>
 
