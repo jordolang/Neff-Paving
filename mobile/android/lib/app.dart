@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'core/company_config.dart';
 import 'core/session.dart';
 import 'features/auth/auth_screens.dart';
+import 'features/auth/splash_screen.dart';
 import 'ui/shell.dart';
 import 'ui/theme.dart';
 
@@ -21,8 +22,12 @@ void bootstrap(CompanyConfig config) {
 class _SessionListenable extends ChangeNotifier {
   _SessionListenable(Ref ref) {
     ref.listen(sessionProvider, (_, _) => notifyListeners());
+    ref.listen(splashHoldProvider, (_, _) => notifyListeners());
   }
 }
+
+/// Keeps the splash up for a moment on a fast cold launch so it reads as a screen, not a flicker.
+final splashHoldProvider = FutureProvider<void>((ref) => Future.delayed(SplashScreen.minimumDuration));
 
 final routerProvider = Provider<GoRouter>((ref) {
   final listenable = _SessionListenable(ref);
@@ -34,7 +39,8 @@ final routerProvider = Provider<GoRouter>((ref) {
     redirect: (context, state) {
       final session = ref.read(sessionProvider);
       final path = state.matchedLocation;
-      if (session.isLoading || session.hasError) return path == '/splash' ? null : '/splash';
+      final holding = !ref.read(splashHoldProvider).hasValue;
+      if (session.isLoading || session.hasError || holding) return path == '/splash' ? null : '/splash';
       final signedIn = session.value != null;
       if (!signedIn) return authPaths.contains(path) ? null : '/login';
       // Signed in: straight to Profile from any auth/splash screen.

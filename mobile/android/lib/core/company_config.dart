@@ -10,6 +10,7 @@ class CompanyConfig {
     required this.onPrimary,
     required this.surfaceDark,
     required this.trackingOwnerLabel,
+    this.splashBadge,
   });
 
   /// Tenant key sent as the `X-Company` header: neff | muskingum | austin.
@@ -21,6 +22,9 @@ class CompanyConfig {
 
   /// Who can see an employee's location (used in the tracking disclosure).
   final String trackingOwnerLabel;
+
+  /// Asset for the launch splash badge; null shows a generic badge in the brand colour.
+  final String? splashBadge;
 
   /// API base URL. Override at build time:
   /// `--dart-define=API_BASE_URL=https://api.example.com/api/v1`.
@@ -44,6 +48,7 @@ class CompanyConfig {
     onPrimary: Color(0xFF121212),
     surfaceDark: Color(0xFF121212),
     trackingOwnerLabel: 'Neff Paving owners',
+    splashBadge: 'assets/branding/neff/splash_badge.png',
   );
 
   static const muskingum = CompanyConfig(

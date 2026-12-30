@@ -46,34 +46,25 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 
 struct AppRootView: View {
     @EnvironmentObject private var session: Session
+    /// Keeps the splash up for a moment on a fast cold launch so it reads as a screen, not a flicker.
+    @State private var splashHeld = true
 
     var body: some View {
         Group {
-            switch session.phase {
-            case .launching:
+            if splashHeld || session.phase == .launching {
                 SplashView()
-            case .signedOut:
+            } else if session.phase == .signedOut {
                 AuthView()
-            case .signedIn:
+            } else {
                 MainTabView()
             }
         }
         .task { await session.bootstrap() }
-        .animation(.default, value: session.phase)
-    }
-}
-
-struct SplashView: View {
-    var body: some View {
-        ZStack {
-            Theme.current.background.ignoresSafeArea()
-            VStack(spacing: 16) {
-                Image(systemName: Theme.current.logoSymbol)
-                    .font(.system(size: 64))
-                    .foregroundStyle(Theme.current.primary)
-                Text(AppConfig.current.displayName).font(.title.bold()).foregroundStyle(.white)
-                ProgressView().tint(Theme.current.primary)
-            }
+        .task {
+            try? await Task.sleep(for: .seconds(SplashView.minimumDuration))
+            splashHeld = false
         }
+        .animation(.easeInOut(duration: 0.35), value: session.phase)
+        .animation(.easeInOut(duration: 0.35), value: splashHeld)
     }
 }

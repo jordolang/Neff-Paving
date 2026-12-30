@@ -319,38 +319,3 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> wit
         ],
       );
 }
-
-/// Shown while restoring a session (or when the server is unreachable at launch).
-class SplashScreen extends ConsumerWidget {
-  const SplashScreen({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final session = ref.watch(sessionProvider);
-    final cfg = ref.watch(companyConfigProvider);
-    return Scaffold(
-      body: Center(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(Icons.construction, size: 64, color: cfg.primary),
-          const SizedBox(height: 12),
-          Text(cfg.name, style: Theme.of(context).textTheme.headlineSmall),
-          const SizedBox(height: 24),
-          if (session.hasError) ...[
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 32),
-              child: Text('${session.error}', textAlign: TextAlign.center),
-            ),
-            const SizedBox(height: 12),
-            OutlinedButton.icon(
-              onPressed: () => ref.read(sessionProvider.notifier).reload(),
-              icon: const Icon(Icons.refresh),
-              label: const Text('Retry'),
-            ),
-            TextButton(onPressed: () => ref.read(sessionProvider.notifier).logout(), child: const Text('Sign out')),
-          ] else
-            const CircularProgressIndicator(),
-        ]),
-      ),
-    );
-  }
-}
