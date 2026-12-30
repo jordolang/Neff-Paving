@@ -9,6 +9,8 @@ struct Theme {
     let secondary: Color
     let logoSymbol: String
     let tagline: String
+    /// Asset-catalog image shown on the launch screen and splash; nil falls back to `logoSymbol`.
+    var splashBadge: String? = nil
 
     static let current = Theme.for(AppConfig.current.company)
 
@@ -18,7 +20,7 @@ struct Theme {
             return Theme(primary: Color(hex: "#F5A400"), onPrimary: Color(hex: "#111111"),
                          background: Color(hex: "#121212"), surface: Color(hex: "#1E1E1E"),
                          secondary: Color(hex: "#FFD36B"), logoSymbol: "road.lanes",
-                         tagline: "Paving Service + Support")
+                         tagline: "Paving Service + Support", splashBadge: "SplashBadgeNeff")
         case .muskingum:
             return Theme(primary: Color(hex: "#4E7A3A"), onPrimary: .white,
                          background: Color(hex: "#15190F"), surface: Color(hex: "#232A1B"),

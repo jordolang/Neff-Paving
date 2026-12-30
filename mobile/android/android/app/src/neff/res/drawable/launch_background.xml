@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Neff Paving launch window: the splash badge on the dark brand background, drawn at the same
+     size and place as the Flutter splash screen so the hand-off does not jump. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/splash_background" />
+    <item
+        android:width="232dp"
+        android:height="232dp"
+        android:gravity="center">
+        <bitmap
+            android:filter="true"
+            android:src="@drawable/splash_badge" />
+    </item>
+</layer-list>
