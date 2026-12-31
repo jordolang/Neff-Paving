@@ -46,7 +46,7 @@
     "@googlemaps/js-api-loader": "^2.1.1",
     "@stripe/stripe-js": "^9.15.0",
     "@vercel/analytics": "^2.0.1",
-    "@vercel/speed-insights": "^2.0.0",
+    "@vercel/speed-insights": "^2.1.1",
     "animate.css": "^4.1.1",
     "aos": "^2.3.4"
   },
